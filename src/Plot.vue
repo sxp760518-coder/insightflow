@@ -77,7 +77,7 @@ function draw() {
             },
           }
         : {
-            grid: { left: 10, right: bar ? 83 : 32, bottom: 10, top: line ? 25 : 8, containLabel: true },
+            grid: { left: 10, right: bar ? 83 : 32, bottom: 10, top: line ? 25 : 8 },
             xAxis: bar ? { ...value, show: false } : category,
             yAxis: bar ? category : value,
           }),
