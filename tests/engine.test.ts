@@ -116,3 +116,9 @@ it('选空白类不等于清除筛选，修改布局不因空结果消失', () =
   expect(analyze(d, { ...blank(), groups: { 0: ['C'] } }, specs).specs).toEqual(specs)
   expect(analyze(d, blank(), []).charts).toEqual([])
 })
+it('记录数说明不会误用订单或客户的去重口径', () => {
+  const d = profile(['地区'], [['华东'], ['华东']])
+  const [card] = analyze(d, blank()).cards
+  expect(card.value).toBe(2)
+  expect(card.reason).toMatch(/保留重复行/)
+})

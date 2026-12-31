@@ -33,6 +33,8 @@ export type Field = {
   why: string
   unit: string
   warning: string
+  stats?: ReturnType<typeof summarize>
+  range?: string
 }
 export type Data = { rows: string[][]; fields: Field[]; duplicates: number }
 export type Filters = {
@@ -79,6 +81,35 @@ export function dateOf(s: string) {
     ? date.toISOString().slice(0, 10)
     : ''
 }
+function summarize(ns: number[]) {
+  if (!ns.length) return
+  ns.sort((a, b) => a - b)
+  const quantile = (p: number) => {
+    const k = (ns.length - 1) * p,
+      i = Math.floor(k),
+      w = k - i
+    return ns[i] * (1 - w) + ns[Math.ceil(k)] * w
+  }
+  const q1 = quantile(0.25),
+    q3 = quantile(0.75),
+    margin = 1.5 * (q3 - q1)
+  const mean = ns.reduce((a, b) => a + b, 0) / ns.length
+  const sd = Math.sqrt(ns.reduce((a, b) => a + (b - mean) ** 2, 0) / ns.length)
+  return {
+    min: ns[0],
+    q1,
+    median: quantile(0.5),
+    q3,
+    max: ns[ns.length - 1],
+    mean,
+    sd,
+    outliers: ns.filter((x) => x < q1 - margin || x > q3 + margin).length,
+  }
+}
+export function checkSize(n: number, width: number) {
+  if (n > 200000 || width > 200 || n * width > 1000000)
+    throw Error('预览版限制为 20 万行、200 列、100 万个单元格。请拆分后重试。')
+}
 export function profile(
   names: string[],
   rows: string[][],
@@ -87,22 +118,31 @@ export function profile(
   if (!names.length || !rows.length) throw Error('没有数据行，请选择包含表头和明细的工作表。')
   if (names.some((n) => !n.trim()) || new Set(names).size !== names.length)
     throw Error('首行有空白或重复列名，请整理成一行唯一表头。')
-  if (rows.length > 100000 || names.length > 200 || rows.length * names.length > 1000000)
-    throw Error('预览版限制为 10 万行、200 列、100 万个单元格。请拆分后重试。')
+  checkSize(rows.length, names.length)
   if (rows.some((r) => r.length !== names.length))
     throw Error('数据列数与表头不一致，请检查分隔符、引号或缺失列。')
   const fields = names.map((name, i): Field => {
     const vals = rows.map((r) => r[i].trim()).filter(Boolean),
       set = new Set(vals),
       n = vals.length
-    const nums = vals.filter((s) => Number.isFinite(numberOf(s))).length
-    const dates = vals.filter((s) => dateOf(s)).length
+    const parsed = vals.map(numberOf).filter(Number.isFinite),
+      nums = parsed.length
+    let first = '',
+      last = '',
+      dates = 0
+    for (const v of vals) {
+      const d = dateOf(v)
+      if (!d) continue
+      dates++
+      if (!first || first > d) first = d
+      if (last < d) last = d
+    }
     const ratio =
       /比例|占比|百分|折扣|利率|率$|rate|percent|ratio|%/i.test(name) ||
       vals.some((s) => /[%％]$/.test(s))
     const code =
       orderId(name) ||
-      /(?:^|[_ -])id$|key$|code$|sku$|phone|zip|postal|编号|单号|编码|代码|手机|电话|邮编|号码|证件|学号|序号|(?:用户|客户|会员|customer|user|member)id$/i.test(
+      /(?:^|[_ -])id$|key$|item[ _-]?no$|code$|sku$|phone|zip|postal|编号|单号|编码|代码|手机|电话|邮编|号码|证件|学号|序号|(?:用户|客户|会员|customer|user|member)id$/i.test(
         name,
       ) ||
       /[a-z]Id$|ID$/.test(name)
@@ -185,7 +225,19 @@ export function profile(
       agg = 'none'
       warning = '可能是单价或快照，请确认汇总方式'
     }
-    if (role === 'ratio' && n) warning = '比例默认不汇总，均值只表示逐行平均'
+    if (role === 'ratio' && n) {
+      const ambiguous = vals.some(
+        (s) => Number.isFinite(numberOf(s)) && Math.abs(numberOf(s)) > 1 && !/[%％]$/.test(s),
+      )
+      warning = [
+        warning,
+        ambiguous
+          ? '未带百分号的数值按原值读取，15 表示 1,500%，请核对单位'
+          : '比例默认不汇总，均值只表示逐行平均',
+      ]
+        .filter(Boolean)
+        .join('。')
+    }
     return {
       i,
       name,
@@ -198,6 +250,8 @@ export function profile(
       why,
       warning,
       unit,
+      range: role === 'date' && first ? first + ' 至 ' + last : undefined,
+      stats: numeric(role) ? summarize(parsed) : undefined,
     }
   })
   const key = fields.find((f) => f.role === 'id' && orderId(f.name))
@@ -425,7 +479,7 @@ function drawChart(spec: View, rows: string[][], fields: Field[], q: Filters): C
 }
 export function analyze(data: Data, q: Filters, views?: View[]) {
   const { fields } = data,
-    dates = fields.filter((f) => f.role === 'date' && f.unique > f.bad)
+    dates = fields.filter((f) => f.role === 'date' && data.rows.length - f.missing > f.bad)
   const date = dates.find((f) => f.i === q.date) ?? dates[0]
   const cats = fields.filter((f) => f.role === 'category' && f.values.length >= 2)
   const rows = data.rows.filter((r) => {
@@ -445,9 +499,9 @@ export function analyze(data: Data, q: Filters, views?: View[]) {
       count = agg === 'count' || agg === 'distinct'
     const name = metricName(f)
     const reason =
-      f === order
+      f && f === order
         ? '一笔订单可能包含多条明细，同一订单号只计一次。'
-        : f === client
+        : f && f === client
           ? '同一客户在当前筛选范围内只计一次。'
           : (f?.why ?? '统计筛选后的所有记录，保留重复行。')
     cards.push({

@@ -1,8 +1,9 @@
+import { july } from './july.mjs'
 import { chromium } from 'playwright-core'
 import { strict as assert } from 'node:assert'
 import * as XLSX from 'xlsx'
 import { pathToFileURL } from 'node:url'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { preview } from 'vite'
 const server = await preview({ preview: { host: '127.0.0.1', port: 4196, strictPort: true } })
 const browser = await chromium.launch({ channel: process.env.BROWSER || 'chrome' })
@@ -38,7 +39,7 @@ try {
   }
   const upload = async (name, buffer) => {
     await page
-      .locator('[type=file]')
+      .locator('.home [type=file]')
       .setInputFiles({ name, mimeType: 'application/octet-stream', buffer })
     await wait()
   }
@@ -52,6 +53,11 @@ try {
     await page.locator('canvas').first().waitFor()
     if (type === '销售经营') {
       await snap('board')
+      await page.setViewportSize({ width: 1148, height: 596 })
+      await snap('compact')
+      const last = await page.locator('.graph').last().boundingBox()
+      assert(last.y + last.height <= 596)
+      await page.setViewportSize({ width: 1440, height: 900 })
       await btn('订单数')
       await page.mouse.move(2, 2)
       assert.match(await page.locator('aside').innerText(), /12,580/)
@@ -158,6 +164,27 @@ try {
         )
       }
       await page.setViewportSize({ width: 1440, height: 900 })
+      const monthly = july()
+      await writeFile('test-results/july.xlsx', monthly)
+      await btn('换数据')
+      await page
+        .locator('.layouts input[type=file]')
+        .setInputFiles({
+          name: '合成销售明细-七月.xlsx',
+          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          buffer: monthly,
+        })
+      await page.getByText(/新增列不参与/).waitFor()
+      await snap('july-review')
+      await btn('确认并应用')
+      assert.deepEqual(await page.locator('.metrics strong').allInnerTexts(), [
+        '¥49,600',
+        '310',
+        '240',
+        '¥160',
+      ])
+      await group('地区', '华东')
+      assert.equal(await page.locator('.metrics strong').nth(1).innerText(), '124')
     }
     await home()
   }
@@ -169,6 +196,8 @@ try {
   ]
   await upload('订单.csv', Buffer.from(lines.map((r) => r.join(',')).join('\n')))
   await page.getByText('001', { exact: true }).first().waitFor()
+  await btn('统计概览')
+  assert.match(await page.locator('table').innerText(), /66.6667/)
   await btn('字段与口径')
   assert.equal(await page.getByLabel('订单金额聚合').inputValue(), 'none')
   await page.getByLabel('品类角色').selectOption('text')
@@ -181,9 +210,51 @@ try {
   await group('品类', '鞋')
   await wait()
   assert.equal(await page.locator('.metrics strong').first().innerText(), '160')
+  await btn('存为模板')
+  await page.getByLabel('模板名称').fill('经营月报')
+  await btn('保存到本机')
+  const saved = page.waitForEvent('download')
+  await page.getByTitle('下载模板').click()
+  const config = await readFile(await (await saved).path())
+  assert(!/鞋|001|订单.csv/.test(config.toString()))
+  await btn('关闭')
+  const replace = async (text) => {
+    await page
+      .locator('.layouts input[type=file]')
+      .setInputFiles({ name: '下月.csv', mimeType: 'text/csv', buffer: Buffer.from(text) })
+  }
+  await btn('换数据')
+  await replace('订单号,日期\n003,2026-03-01')
+  await page.getByText(/缺少模板字段/).waitFor()
+  await btn('取消')
+  assert.equal(await page.locator('.metrics strong').first().innerText(), '160')
+  const fresh =
+    '日期,品类,商品实付,订单号,订单金额,备注\n2026-03-01,帽,70,003,70,好\n2026-03-02,包,60,004,60,好'
+  await btn('换数据')
+  await replace(fresh)
+  await page.getByText(/一单多行变为每单一行/).waitFor()
+  await snap('review')
+  await btn('取消')
+  assert.equal(await page.locator('.metrics strong').first().innerText(), '160')
   await page.getByLabel('开始日期').fill('2026-03-01')
   await wait()
   await page.getByText('当前筛选没有匹配记录').waitFor()
+  await home()
+  await page.reload()
+  await btn('我的模板')
+  await btn('经营月报')
+  await replace(fresh)
+  await btn('确认并应用')
+  assert.equal(await page.locator('.metrics strong').first().innerText(), '130')
+  assert.equal(await page.locator('.pills').count(), 0)
+  await home()
+  await btn('我的模板')
+  await page
+    .locator('.layouts input[accept=".json"]')
+    .setInputFiles({ name: 'demo.json', mimeType: 'application/json', buffer: config })
+  await replace(fresh)
+  await btn('确认并应用')
+  assert.equal(await page.locator('.metrics strong').first().innerText(), '130')
   await home()
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['说明']]), '说明')

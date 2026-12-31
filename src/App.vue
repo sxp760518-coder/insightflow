@@ -29,6 +29,8 @@ import {
   Info,
 } from '@lucide/vue'
 import CategoryPicker from './CategoryPicker.vue'
+import Layouts, { type Staged } from './Layouts.vue'
+const layouts = ref<InstanceType<typeof Layouts>>()
 import Editor from './Editor.vue'
 import { saveChart, saveReport } from './export'
 import {
@@ -236,7 +238,32 @@ function open(file?: File, sample?: number) {
   tab.value = '数据预览'
   name.value = file?.name ?? examples[sample!].name + '分析'
   size.value = file ? (file.size / 1024).toFixed(1) + ' KB' : '合成数据'
-  worker = new Worker(new URL('./data.worker.ts', import.meta.url), { type: 'module' })
+  worker = makeWorker()
+  bindWorker()
+  send({ action: 'load', file, sample })
+}
+function makeWorker() {
+  return new Worker(new URL('./data.worker.ts', import.meta.url), { type: 'module' })
+}
+function applyLayout(next: Worker, m: Staged, file: File, s: string) {
+  home()
+  worker = next
+  bindWorker()
+  name.value = file.name
+  size.value = (file.size / 1024).toFixed(1) + ' KB'
+  sheet.value = s
+  demo.value = false
+  page.value = 0
+  fields.value = m.fields
+  count.value = m.count
+  dups.value = m.duplicates
+  defaults.value = m.defaults
+  preview.value = m.preview
+  q.value = m.q
+  board.value = m.board
+  screen.value = 'board'
+}
+function bindWorker() {
   worker.onerror = () => {
     clear()
     error.value = '加载分析模块失败，请刷新后重试。'
@@ -262,7 +289,6 @@ function open(file?: File, sample?: number) {
     if (m.preview) preview.value = m.preview
     if (m.board) board.value = m.board
   }
-  send({ action: 'load', file, sample })
 }
 function filter() {
   selected.value = -1
@@ -353,6 +379,9 @@ function drop(e: DragEvent) {
         </button>
       </nav>
     </template>
+    <button v-if="screen === 'home'" class="library-btn" @click="layouts?.begin('library')">
+      我的模板
+    </button>
     <span class="local"><ShieldCheck />本机处理</span>
     <button v-if="screen === 'data'" class="primary" @click="screen = 'board'">
       生成看板 <ArrowRight />
@@ -458,7 +487,7 @@ function drop(e: DragEvent) {
     <section class="panel tablebox">
       <nav>
         <button
-          v-for="t in ['数据预览', '字段与口径']"
+          v-for="t in ['数据预览', '字段与口径', '统计概览']"
           :key="t"
           :class="{ active: tab === t }"
           @click="tab = t"
@@ -483,6 +512,62 @@ function drop(e: DragEvent) {
             </tr>
           </tbody>
         </table>
+      </div>
+      <div v-else-if="tab === '统计概览'" class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th
+                v-for="x in [
+                  '字段',
+                  '有效值',
+                  '最小值',
+                  '下四分位',
+                  '中位数',
+                  '上四分位',
+                  '最大值',
+                  '平均值',
+                  '标准差',
+                  '潜在离群值',
+                ]"
+                :key="x"
+              >
+                {{ x }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="f in fields.filter((f) => f.stats)" :key="f.i">
+              <td>{{ f.name }}</td>
+              <td>{{ fmt(count - f.missing - f.bad) }}</td>
+              <td
+                v-for="(n, i) in [
+                  f.stats!.min,
+                  f.stats!.q1,
+                  f.stats!.median,
+                  f.stats!.q3,
+                  f.stats!.max,
+                  f.stats!.mean,
+                  f.stats!.sd,
+                ]"
+                :key="i"
+              >
+                {{
+                  Number.isFinite(n)
+                    ? n.toLocaleString('zh-CN', {
+                        maximumFractionDigits: 4,
+                        style: f.role === 'ratio' ? 'percent' : 'decimal',
+                      })
+                    : '—'
+                }}
+              </td>
+              <td>{{ fmt(f.stats!.outliers) }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-if="!fields.some((f) => f.stats)" class="note">
+          暂无可统计的数值。请在「字段与口径」中检查角色。
+        </p>
       </div>
       <div v-else class="scroll">
         <table>
@@ -516,7 +601,7 @@ function drop(e: DragEvent) {
               <td>{{ f.missing }} ({{ ((100 * f.missing) / count).toFixed(1) }}%)</td>
               <td>{{ fmt(f.unique) }}</td>
               <td class="reason">
-                {{ f.why }}
+                {{ f.why }} {{ f.range }}
                 <div v-if="f.warning">{{ f.warning }}</div>
               </td>
             </tr>
@@ -532,6 +617,10 @@ function drop(e: DragEvent) {
           <ChevronRight />
         </button>
       </div>
+      <p class="note" v-else-if="tab === '统计概览'">
+        基于全表有效数值，按行计算总体标准差。四分位数用线性插值，低于下四分位或高于上四分位超过 1.5
+        倍四分位距的值仅标记，不剔除。
+      </p>
       <p class="note" v-else>
         修改会重置筛选。看板按金额、订单、客户和字段顺序优先显示最多四项，可将无需展示的字段设为“不汇总”。
       </p>
@@ -546,6 +635,8 @@ function drop(e: DragEvent) {
         <button class="plain field-btn" @click="showData('字段与口径')">
           <SlidersHorizontal />调整口径
         </button>
+        <button class="plain layout-btn" @click="layouts?.begin('choose')">换数据</button>
+        <button class="plain layout-btn" @click="layouts?.begin('save')">存为模板</button>
         <button class="warnlink" v-if="warnings.length" @click="showData('字段与口径')">
           <TriangleAlert />{{ warnings.length }} 项提示
         </button>
@@ -739,6 +830,15 @@ function drop(e: DragEvent) {
       <button class="adjust" @click="showData('字段与口径')"><SlidersHorizontal />修改口径</button>
     </aside>
   </div>
+  <Layouts
+    ref="layouts"
+    :make-worker="makeWorker"
+    :fields="fields"
+    :count="count"
+    :board="board"
+    :period="q.period"
+    @apply="applyLayout"
+  />
   <div v-if="busy" class="busy" role="status">
     <div class="panel"><i></i>正在分析数据… <button @click="home">取消</button></div>
   </div>

@@ -1,5 +1,6 @@
+import { prepare } from './templates'
 import Papa from 'papaparse'
-import { analyze, profile, blank, type Data, type Role, type Agg } from './engine'
+import { checkSize, analyze, profile, blank, type Data, type Role, type Agg } from './engine'
 let data: Data,
   names: string[],
   file: File,
@@ -83,11 +84,10 @@ async function read(f: File, sheet?: string): Promise<string[][] | null> {
     return null
   }
   const key = sheet || sheets[0]
-  const ws = XLSX.read(b, { sheets: key, cellDates: true, sheetRows: 100002 }).Sheets[key]
+  const ws = XLSX.read(b, { sheets: key, cellDates: true, sheetRows: 200002 }).Sheets[key]
   if (!ws?.['!ref']) throw Error('工作表为空。')
   const { s, e } = XLSX.utils.decode_range(ws['!fullref'] || ws['!ref'])
-  if (e.r - s.r > 100000 || e.c - s.c >= 200 || (e.r - s.r) * (e.c - s.c + 1) > 1e6)
-    throw Error('工作表过大，请缩小数据范围。')
+  checkSize(e.r - s.r, e.c - s.c + 1)
   const result: string[][] = []
   for (let r = s.r; r <= e.r; r++) {
     const row: string[] = []
@@ -115,7 +115,15 @@ self.onmessage = async ({ data: m }) => {
       if (!raw) return
       options = {}
       names = (raw.shift() || []).map((v) => v.trim())
-      data = profile(names, raw, options)
+      if (m.template) {
+        const result = prepare(m.template, names, raw)
+        names = result.names
+        options = result.overrides
+        data = result.data
+        m.views = result.views
+        m.q = result.q
+        m.notes = result.notes
+      } else data = profile(names, raw, options)
     } else if (m.action === 'change') {
       options[m.i] = { role: m.role, agg: m.agg }
       data = profile(names, data.rows, options)
@@ -128,6 +136,7 @@ self.onmessage = async ({ data: m }) => {
     const board = analyze(data, m.q || blank(), m.views)
     postMessage({
       board,
+      ...(m.template ? { notes: m.notes, q: m.q, defaults: analyze(data, blank()).specs } : {}),
       ...(m.action === 'filter'
         ? {}
         : {
