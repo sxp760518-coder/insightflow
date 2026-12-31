@@ -2,9 +2,9 @@
 
 **把一张表变成能核对数字的交互看板。** 导入 CSV 或 Excel，在本机浏览器里查看趋势、调整汇总方式、导出报告。下个月换一张表，原来的图表布局和列名对应关系可以继续用。
 
-**[下载 Windows 离线体验包 · v0.5.1](https://github.com/sxp760518-coder/insightflow/releases/download/v0.5.1/InsightFlow-v0.5.1.zip)** · [版本说明](https://github.com/sxp760518-coder/insightflow/releases/tag/v0.5.1) · [设计与计算规则](docs/design.md) · [测试与性能](docs/validation.md) · [第三方组件](docs/dependencies.md)
+**[在线体验](https://sxp760518-coder.github.io/insightflow/)** · **[下载 Windows 离线体验包 · v0.5.1](https://github.com/sxp760518-coder/insightflow/releases/download/v0.5.1/InsightFlow-v0.5.1.zip)** · [版本说明](https://github.com/sxp760518-coder/insightflow/releases/tag/v0.5.1) · [设计与计算规则](docs/design.md) · [测试与性能](docs/validation.md) · [第三方组件](docs/dependencies.md)
 
-解压后用 Chrome 或 Edge 打开 `InsightFlow.html`。不需要账号或本地服务器。示例数据均为合成数据。
+在线版无需注册，打开后可直接点「销售经营」体验合成示例。数据分析在浏览器内完成，访问网站会向 GitHub Pages 请求静态文件，托管方会[记录访问 IP](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection)。处理敏感文件建议使用离线版，解压后用 Chrome 或 Edge 打开 `InsightFlow.html`。
 
 ![销售经营示例，12,580 行明细对应 8,000 笔订单](docs/sales.png)
 
@@ -12,7 +12,7 @@
 
 1. 首页点「使用指南 → 查看订单去重示例」。12,580 行商品明细对应 8,000 笔订单，同一订单里的多件商品只计一单。
 2. 关闭计算依据，点击华东条形。订单数随筛选变为 3,200，客单价按命中明细重新计算。
-3. 回到首页，在「我的模板」中打开随包提供的 `monthly.json`，再选择 `september.xlsx`。核对三组预选的列名，确认后检查 600 单、实付 123,600 元、客单价 206 元。
+3. 体验月报复用时，先解压离线体验包。回到首页，在「我的模板」中打开随包提供的 `monthly.json`，再选择 `september.xlsx`。核对三组预选的列名，确认后检查 600 单、实付 123,600 元、客单价 206 元。
 
 | 使用场景 | 应用如何处理 |
 |---|---|
@@ -20,6 +20,14 @@
 | 需要核查一张图的数据来源 | 点击指标查看字段、汇总方式和有效行数，按类别筛选并重算 |
 | 每月列序或列名发生变化 | 优先匹配同名列，唯一别名可预选，冲突由用户确认 |
 | 需要把当前结果交给同事 | 导出单图 PNG 或静态 HTML 报告，分享前核对分类标签和筛选值 |
+
+## 线上版本与验证
+
+当前在线演示使用 [v0.5.1](https://github.com/sxp760518-coder/insightflow/releases/tag/v0.5.1) 的应用代码。网页首页另提供离线包和第三方声明。在线与离线模板可通过 JSON 互相导入，浏览器不会自动同步两处存储。
+
+[Pages 工作流](.github/workflows/pages.yml)仅在 main 分支手动触发，检查标签和提交一致后构建。公开目录仅包含网页入口、JS、CSS 和第三方声明。常规提交不触发部署。升级时应先验证新标签，再更新工作流中的标签和提交、离线下载地址以及相关文档。回退可重新运行上一次验证通过的部署。
+
+安装依赖后运行 `node tests/pages.mjs` 可用 Chrome 验证线上版本。仅使用合成数据，结果写入本机 test-results 目录，详见[验证记录](docs/validation.md)。
 
 ## 从源码运行
 
