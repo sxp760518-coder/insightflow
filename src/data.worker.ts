@@ -1,6 +1,7 @@
-import { prepare } from './templates'
+import { matchPlan, prepare } from './templates'
 import Papa from 'papaparse'
 import { checkSize, analyze, profile, blank, type Data, type Role, type Agg } from './engine'
+let staged: { names: string[]; raw: string[][] } | undefined
 let data: Data,
   names: string[],
   file: File,
@@ -109,14 +110,32 @@ async function read(f: File, sheet?: string): Promise<string[][] | null> {
 }
 self.onmessage = async ({ data: m }) => {
   try {
-    if (m.action === 'load') {
+    if (m.action === 'release') {
+      staged = undefined
+      return
+    }
+    if (m.action === 'load' || m.action === 'map') {
       file = m.file ?? file
-      const raw = m.sample != null ? sample(m.sample) : await read(file, m.sheet)
+      const raw =
+        m.action === 'map'
+          ? staged?.raw
+          : m.sample != null
+            ? sample(m.sample)
+            : await read(file, m.sheet)
       if (!raw) return
       options = {}
-      names = (raw.shift() || []).map((v) => v.trim())
+      names = m.action === 'map' ? staged!.names : (raw.shift() || []).map((v) => v.trim())
       if (m.template) {
-        const result = prepare(m.template, names, raw)
+        if (m.action === 'load') {
+          checkSize(raw.length, names.length)
+          const plan = matchPlan(m.template, names)
+          if (plan.missing.length) {
+            staged = { names, raw }
+            postMessage({ plan })
+            return
+          }
+        }
+        const result = prepare(m.template, names, raw, m.links)
         names = result.names
         options = result.overrides
         data = result.data
@@ -126,7 +145,9 @@ self.onmessage = async ({ data: m }) => {
       } else data = profile(names, raw, options)
     } else if (m.action === 'change') {
       options[m.i] = { role: m.role, agg: m.agg }
+      const previous = data.fields
       data = profile(names, data.rows, options)
+      data.fields.forEach((f) => (f.sourceName = previous[f.i].sourceName))
     }
     const start = (m.page || 0) * 12
     if (m.action === 'page') {

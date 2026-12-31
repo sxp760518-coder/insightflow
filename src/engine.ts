@@ -24,6 +24,7 @@ export type Agg = keyof typeof aggs
 export type Field = {
   i: number
   name: string
+  sourceName?: string
   role: Role
   agg: Agg
   missing: number

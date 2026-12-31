@@ -1,4 +1,4 @@
-import { july } from './july.mjs'
+import { july, august } from './july.mjs'
 import { chromium } from 'playwright-core'
 import { strict as assert } from 'node:assert'
 import * as XLSX from 'xlsx'
@@ -167,13 +167,11 @@ try {
       const monthly = july()
       await writeFile('test-results/july.xlsx', monthly)
       await btn('换数据')
-      await page
-        .locator('.layouts input[type=file]')
-        .setInputFiles({
-          name: '合成销售明细-七月.xlsx',
-          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          buffer: monthly,
-        })
+      await page.locator('.layouts input[type=file]').setInputFiles({
+        name: '合成销售明细-七月.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        buffer: monthly,
+      })
       await page.getByText(/新增列不参与/).waitFor()
       await snap('july-review')
       await btn('确认并应用')
@@ -185,6 +183,57 @@ try {
       ])
       await group('地区', '华东')
       assert.equal(await page.locator('.metrics strong').nth(1).innerText(), '124')
+      const next = august()
+      await writeFile('test-results/august.xlsx', next)
+      await btn('换数据')
+      await page.locator('.layouts input[type=file]').setInputFiles({
+        name: '合成销售明细-八月.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        buffer: next,
+      })
+      const review = page.getByRole('button', { name: '复核数据', exact: true })
+      await review.waitFor()
+      assert(await review.isDisabled())
+      const map = (key) => page.getByLabel(key + '对应列', { exact: true })
+      await map('订单日期').selectOption('下单日期')
+      assert(await map('地区').locator('option[value="下单日期"]').isDisabled())
+      await map('地区').selectOption('区域')
+      await map('商品实付（元）').selectOption('原价（万元）')
+      await review.click()
+      await page.getByRole('alert').filter({ hasText: '单位标记不一致' }).waitFor()
+      await map('商品实付（元）').selectOption('实收金额（元）')
+      await page.setViewportSize({ width: 1148, height: 596 })
+      const fits = async () =>
+        assert(
+          await page
+            .locator('dialog.layouts')
+            .evaluate(
+              (el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1,
+            ),
+        )
+      await fits()
+      await page.screenshot({ path: 'test-results/mapping.png' })
+      await review.click()
+      await page.getByText(/已跳过未用于/).waitFor()
+      await btn('修改匹配')
+      assert.equal(await map('商品实付（元）').inputValue(), '实收金额（元）')
+      await review.click()
+      await page.getByText('复核新数据').waitFor()
+      await fits()
+      await page.screenshot({ path: 'test-results/august-review.png' })
+      await btn('确认并应用')
+      assert.deepEqual(await page.locator('.metrics strong').allInnerTexts(), [
+        '¥116,560',
+        '620',
+        '475',
+        '¥188',
+      ])
+      await btn('商品实付')
+      assert.match(await page.locator('aside').innerText(), /实收金额（元）/)
+      await btn('关闭')
+      await group('地区', '华东')
+      assert.equal(await page.locator('.metrics strong').nth(1).innerText(), '248')
+      await page.setViewportSize({ width: 1440, height: 900 })
     }
     await home()
   }
@@ -226,6 +275,7 @@ try {
   await btn('换数据')
   await replace('订单号,日期\n003,2026-03-01')
   await page.getByText(/缺少模板字段/).waitFor()
+  assert(await page.getByRole('button', { name: '复核数据' }).isDisabled())
   await btn('取消')
   assert.equal(await page.locator('.metrics strong').first().innerText(), '160')
   const fresh =

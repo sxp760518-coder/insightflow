@@ -1,7 +1,16 @@
 <script setup lang="ts">
-import { ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { aggs, type Board, type Field, type Filters, type View } from './engine'
-import { capture, readLibrary, writeLibrary, backup, validate, type Layout } from './templates'
+import {
+  capture,
+  readLibrary,
+  writeLibrary,
+  backup,
+  validate,
+  type Connections,
+  type MatchPlan,
+  type Layout,
+} from './templates'
 import { Download, Trash2, FileSpreadsheet } from '@lucide/vue'
 export type Staged = {
   board: Board
@@ -26,11 +35,17 @@ const modal = ref<HTMLDialogElement>(),
   title = ref(''),
   problem = ref(''),
   library = ref<Layout[]>([])
-const mode = ref<'save' | 'choose' | 'review' | 'library'>('library'),
+const mode = ref<'save' | 'choose' | 'review' | 'library' | 'map'>('library'),
   picked = shallowRef<Layout>(),
   result = shallowRef<Staged>(),
   sheets = ref<string[]>([]),
   waiting = ref(false)
+const plan = shallowRef<MatchPlan>(),
+  links = ref<Connections>({})
+const unresolved = computed(
+  () => plan.value?.missing.filter((m) => m.required && !links.value[m.i]).length ?? 0,
+)
+const taken = computed(() => new Set(Object.values(links.value).filter(Boolean)))
 let pending: Worker | undefined,
   file: File | undefined,
   sheet = '',
@@ -40,6 +55,8 @@ function stop() {
   pending?.terminate()
   pending = undefined
   waiting.value = false
+  plan.value = undefined
+  links.value = {}
   result.value = undefined
   sheets.value = []
 }
@@ -50,6 +67,7 @@ function close() {
 }
 function failure(e: unknown) {
   stop()
+  mode.value = 'choose'
   problem.value = e instanceof Error ? e.message : '请检查文件。'
 }
 function current() {
@@ -138,7 +156,19 @@ function stage(e: Event) {
     pending.onmessage = ({ data: m }) => {
       clearTimeout(timer)
       waiting.value = false
-      if (m.error) return failure(Error(m.error))
+      if (m.error) {
+        if (plan.value) {
+          problem.value = m.error
+          return
+        }
+        return failure(Error(m.error))
+      }
+      if (m.plan) {
+        plan.value = m.plan
+        links.value = Object.fromEntries((m.plan as MatchPlan).missing.map((v) => [v.i, '']))
+        mode.value = 'map'
+        return
+      }
       if (m.sheets) {
         sheets.value = m.sheets
         return
@@ -159,15 +189,34 @@ function load(s: string) {
   timer = window.setTimeout(() => failure(Error('处理超时，请缩小文件后重试。')), 45000)
   pending!.postMessage({ action: 'load', file, sheet, template: validate(picked.value!) })
 }
+function retry() {
+  stop()
+  file = undefined
+  mode.value = 'choose'
+  problem.value = ''
+}
+function match() {
+  if (unresolved.value || waiting.value || !pending) return
+  problem.value = ''
+  waiting.value = true
+  timer = window.setTimeout(() => failure(Error('处理超时，请缩小文件后重试。')), 45000)
+  pending.postMessage({ action: 'map', template: validate(picked.value!), links: { ...links.value } })
+}
 function apply() {
   if (!pending || !result.value || !file) return
+  pending.postMessage({ action: 'release' })
   emit('apply', pending, result.value, file, sheet)
   pending = undefined
   close()
 }
 </script>
 <template>
-  <dialog ref="modal" class="layouts" @cancel.prevent="close">
+  <dialog
+    ref="modal"
+    class="layouts"
+    :class="{ 'schema-dialog': mode === 'map' || mode === 'review' }"
+    @cancel.prevent="close"
+  >
     <form v-if="mode === 'save'" @submit.prevent="save()">
       <h2>存为模板</h2>
       <label>模板名称<input required maxlength="60" v-model.trim="title" /></label>
@@ -206,13 +255,53 @@ function apply() {
         <button v-for="s in sheets" :key="s" @click="load(s)">{{ s }}</button></template
       >
       <template v-else-if="picked"
-        ><p>按列名匹配，顺序可以不同。新文件须包含以下 {{ picked.columns.length }} 个字段。</p>
+        ><p>模板含 {{ picked.columns.length }} 个字段，列序可以不同。改名的列可在下一步手动匹配。</p>
         <small class="schema">{{ picked.columns.map((c) => c.name).join('、') }}</small>
         <label class="replace-input"
           ><FileSpreadsheet />选择新的 CSV 或 XLSX<input type="file" accept=".csv,.xlsx" @change="stage"
         /></label>
       </template>
       <div class="actions"><button @click="close">取消</button></div>
+    </template>
+    <template v-if="mode === 'map' && plan && file">
+      <h2>匹配新表字段</h2>
+      <p>{{ file.name }} {{ sheet }} · 同名匹配 {{ plan.matched }} 列</p>
+      <small>缺少模板字段时，请在右侧选择对应列。每列只能匹配一次，跳过的字段不再提供筛选。</small>
+      <div class="mapping">
+        <div v-for="m in plan.missing" :key="m.i" class="map-row">
+          <div>
+            <b>{{ m.name }}</b><small>{{ m.required ? m.uses.join(' · ') : '可跳过' }}</small>
+          </div>
+          <select
+            :aria-label="m.name + '对应列'"
+            v-model="links[m.i]"
+            :disabled="waiting"
+            @change="problem = ''"
+          >
+            <option value="">{{ m.required ? '请选择对应列' : '跳过此列' }}</option>
+            <option
+              v-for="h in plan.available"
+              :key="h"
+              :value="h"
+              :disabled="links[m.i] !== h && taken.has(h)"
+            >
+              {{ h }}
+            </option>
+          </select>
+        </div>
+      </div>
+      <p v-if="unresolved" class="risk">
+        {{ unresolved }} 个必需字段待匹配{{
+          unresolved > plan.available.length - taken.size ? '，可用列不足，请检查文件。' : '。'
+        }}
+      </p>
+      <p v-if="problem" class="risk" role="alert">{{ problem }}</p>
+      <div class="actions">
+        <button class="plain" @click="close">取消</button><button @click="retry">重选文件</button
+        ><button class="primary" @click="match" :disabled="!!unresolved || waiting">
+          {{ waiting ? '正在核对…' : '复核数据' }}
+        </button>
+      </div>
     </template>
     <template v-if="mode === 'review' && result && file">
       <h2>复核新数据</h2>
@@ -221,7 +310,7 @@ function apply() {
         {{ result.fields.length }} 列
       </p>
       <div class="explain">
-        新表将按全部记录计算，不沿用筛选。请核对单位和每行的业务含义。
+        <span>按新表全部记录计算，请核对单位和每行的含义。</span>
         <div v-if="result.board.date >= 0">
           {{ result.fields[result.board.date].name }} · {{ result.fields[result.board.date].range }}
         </div>
@@ -243,12 +332,18 @@ function apply() {
         </div>
       </div>
       <p v-if="result.duplicates">保留 {{ result.duplicates }} 条额外重复行。</p>
-      <p v-for="(note, i) in result.notes" :key="i" class="risk">{{ note }}</p>
+      <div class="review-notes" v-if="result.notes.length">
+        <p v-for="(note, i) in result.notes" :key="i" :class="note.startsWith('新表「') ? '' : 'risk'">
+          {{ note }}
+        </p>
+      </div>
       <p v-if="board">确认后将替换当前数据，无法撤销。</p>
       <div class="actions">
-        <button @click="close">取消</button><button class="primary" @click="apply">确认并应用</button>
+        <button class="plain" @click="close">取消</button
+        ><button v-if="plan" @click="mode = 'map'">修改匹配</button
+        ><button class="primary" @click="apply">确认并应用</button>
       </div>
     </template>
-    <p v-if="problem" class="risk" role="alert">{{ problem }}</p>
+    <p v-if="problem && mode !== 'map'" class="risk" role="alert">{{ problem }}</p>
   </dialog>
 </template>

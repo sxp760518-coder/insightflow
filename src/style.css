@@ -1151,3 +1151,118 @@ dialog.zoom {
 .new-metrics b {
   font-size: 18px;
 }
+.mapping {
+  margin-top: 15px;
+  max-height: 51vh;
+  overflow: auto;
+  border-block: 1px solid var(--border);
+}
+.map-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  padding: 9px 0;
+  align-items: center;
+}
+.map-row + .map-row {
+  border-top: 1px solid var(--border);
+}
+.map-row small {
+  margin: 2px 0 0;
+}
+.map-row select {
+  min-width: 0;
+  width: 100%;
+  max-width: none;
+}
+.layouts .actions {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+@media (max-width: 450px) {
+  .layouts {
+    padding: 16px;
+  }
+  .layouts .actions button {
+    padding: 0 8px;
+    font-size: 13px;
+  }
+  .map-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
+.schema-dialog {
+  width: min(614px, 94vw);
+}
+.schema-dialog .actions {
+  position: sticky;
+  bottom: -23px;
+  background: white;
+  border-top: 1px solid var(--border);
+  padding: 13px 0 15px;
+  margin: 13px 0 -15px;
+}
+.schema-dialog .mapping {
+  border-bottom: 0;
+}
+.schema-dialog .map-row select {
+  border-color: #b5cccb;
+}
+.schema-dialog .map-row b {
+  font-weight: 600;
+}
+.schema-dialog .review-notes {
+  padding-left: 11px;
+  margin-top: 13px;
+  border-left: 3px solid #cedfdf;
+  color: #496174;
+}
+.schema-dialog .review-notes p {
+  margin-top: 3px;
+  font-size: 13px;
+}
+@media (min-width: 620px) {
+  .schema-dialog .new-metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .schema-dialog .explain {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 12px 15px;
+    margin: 11px 0 5px;
+    line-height: 1.65;
+  }
+  .schema-dialog .explain span,
+  .schema-dialog .explain div:first-of-type {
+    grid-column: 1/-1;
+  }
+  .schema-dialog .explain div {
+    font-size: 13px;
+  }
+}
+@media (max-height: 690px) {
+  .schema-dialog {
+    padding: 16px 21px;
+  }
+  .schema-dialog > p,
+  .schema-dialog > small {
+    margin-top: 6px;
+  }
+  .schema-dialog .actions {
+    bottom: -16px;
+    padding: 10px 0;
+    margin: 10px 0 -10px;
+  }
+  .schema-dialog .mapping {
+    margin-top: 9px;
+  }
+  .schema-dialog .map-row {
+    padding: 7px 0;
+  }
+}
+@media (max-width: 450px) {
+  .schema-dialog .actions {
+    bottom: -16px;
+  }
+}

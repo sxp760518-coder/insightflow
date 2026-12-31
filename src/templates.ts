@@ -1,4 +1,5 @@
 import {
+  aggs,
   blank,
   checkSize,
   choices,
@@ -113,36 +114,106 @@ export function capture(
     period,
   })
 }
-export function prepare(template: Layout, headers: string[], rows: string[][]) {
+// Exact matches are reserved. Only unmatched headers can be assigned by hand.
+export type MatchPlan = ReturnType<typeof matchPlan>
+export function matchPlan(template: Layout, headers: string[]) {
   const t = validate(template)
+  if (!headers.length || headers.some((h) => !h.trim()) || new Set(headers).size !== headers.length)
+    throw Error('首行有空白或重复列名，请先整理表头。')
+  const available = headers.filter((h) => !t.columns.some((c) => c.name === h))
+  const missing = t.columns.flatMap((c, i) => {
+    if (headers.includes(c.name)) return []
+    const uses: string[] = []
+    if (c.agg !== 'none') uses.push(aggs[c.agg])
+    if (orderId(c.name)) uses.push('核对订单粒度')
+    if (t.date === i) uses.push('时间筛选')
+    const charts = t.views.filter((v) => v.field === i || v.measure === i).length
+    if (charts) uses.push(charts + ' 张图表')
+    return [{ i, name: c.name, uses, required: uses.length > 0 }]
+  })
+  return { missing, available, matched: t.columns.length - missing.length }
+}
+
+// A renamed column must not silently change the scale printed on the board.
+function unitHint(name: string) {
+  const key = name.trim().toLowerCase()
+  const scale =
+    key.match(/(?:万|亿|千|百)(?=元|美元|人民币|港元|欧元|日元|英镑)|(?:cents?|[（(]分[）)])$/)?.[0] ??
+    ''
+  const unit =
+    key.match(
+      /(?:人民币|rmb|cny|[¥￥]|美元|美金|usd|\$|欧元|eur|€|英镑|gbp|£|港元|港币|hkd|日元|jpy|元)/,
+    )?.[0] || ''
+  if (/^(人民币|rmb|cny|[¥￥]|元)$/.test(unit)) return scale + 'CNY'
+  if (/^(美元|美金|usd|\$)$/.test(unit)) return scale + 'USD'
+  if (/^(欧元|eur|€)$/.test(unit)) return scale + 'EUR'
+  if (/^(英镑|gbp|£)$/.test(unit)) return scale + 'GBP'
+  return scale + unit
+}
+
+export type Connections = Record<number, string>
+function align(template: Layout, headers: string[], links: Connections) {
+  const t = validate(template)
+  const { missing, available } = matchPlan(t, headers)
+  const sources = t.columns.map((c) => c.name)
+  const notes: string[] = []
+  const omitted = new Set<number>()
+  for (const m of missing) {
+    const from = links[m.i]
+    if (!from) {
+      if (m.required) throw Error('缺少模板字段「' + m.name + '」，请指定对应列。')
+      omitted.add(m.i)
+      notes.push('已跳过未用于汇总或图表的字段：' + m.name)
+      continue
+    }
+    const k = available.indexOf(from)
+    if (k === -1) throw Error('新列不存在或已被使用，请检查字段匹配。')
+    available.splice(k, 1)
+    const c = t.columns[m.i]
+    if (c.role === 'amount' && unitHint(c.name) !== unitHint(from))
+      throw Error('「' + from + '」与「' + c.name + '」的金额单位标记不一致。请先核对并统一单位。')
+    sources[m.i] = from
+    notes.push('新表「' + from + '」沿用「' + m.name + '」的口径。')
+  }
+  const keep = t.columns.map((_, i) => i).filter((i) => !omitted.has(i))
+  if (!keep.length) throw Error('没有匹配的模板字段，请重新选择。')
+  const index = (i: number) => (i === -1 ? -1 : keep.indexOf(i))
+  const columns = keep.map((i) => t.columns[i])
+  const views = t.views.map((v) => ({ ...v, field: index(v.field), measure: index(v.measure) }))
+  const layout = validate({ ...t, columns, views, date: index(t.date) })
+  const actual = [...keep.map((i) => sources[i]), ...available]
+  const names = [...columns.map((c) => c.name), ...available]
+  return { layout, actual, names, extra: available, notes }
+}
+export function prepare(template: Layout, headers: string[], rows: string[][], links: Connections = {}) {
   checkSize(rows.length, headers.length)
-  const missing = t.columns.filter((c) => !headers.includes(c.name))
-  if (missing.length)
-    throw Error(
-      '缺少模板字段：' +
-        missing.map((f) => f.name).join('、') +
-        '。请核对列名和单位，或作为新数据导入。',
-    )
-  const names = t.columns.map((c) => c.name)
-  const extra = headers.filter((h) => !names.includes(h))
-  if (
-    new Set(headers).size !== headers.length ||
-    headers.some((n) => !n) ||
-    rows.some((r) => r.length !== headers.length)
-  )
-    throw Error('新文件的表头或行宽不一致。')
-  names.push(...extra)
-  const map = names.map((n) => headers.indexOf(n))
-  const sorted = rows.map((r) => map.map((i) => r[i]))
+  const { layout: t, actual, names, extra, notes } = align(template, headers, links)
+  if (rows.some((r) => r.length !== headers.length)) throw Error('新文件的行宽与表头不一致。')
+  const map = actual.map((n) => headers.indexOf(n))
+  const sorted = map.every((n, i) => n === i) ? rows : rows.map((r) => map.map((i) => r[i]))
   const auto = profile(names, sorted)
   const overrides: Record<number, { role: Role; agg: Agg }> = {}
-  const notes: string[] = []
   if (extra.length) notes.push('新增列不参与原看板计算：' + extra.join('、'))
   for (const f of auto.fields) {
     const c = t.columns[f.i]
     if (!c) {
       overrides[f.i] = { role: 'text', agg: 'none' }
       continue
+    }
+    if (actual[f.i] !== c.name && numeric(c.role)) {
+      const raw = profile(
+        [actual[f.i]],
+        sorted.map((row) => [row[f.i]]),
+      ).fields[0]
+      if (
+        (['ratio', 'id', 'date'].includes(raw.role) && raw.role !== c.role) ||
+        (raw.role === 'quantity' && c.role === 'amount') ||
+        (raw.role === 'amount' && c.role === 'quantity')
+      )
+        throw Error(
+          '「' + actual[f.i] + '」识别为' + roles[raw.role] + '，无法套用「' + c.name + '」的口径。',
+        )
+      if (raw.warning && c.agg === 'sum') notes.push(actual[f.i] + '：' + raw.warning)
     }
     if (
       c.agg === 'sum' &&
@@ -173,6 +244,7 @@ export function prepare(template: Layout, headers: string[], rows: string[][]) {
   const data = Object.keys(overrides).length ? profile(names, sorted, overrides) : auto
   for (const f of data.fields.slice(0, t.columns.length)) {
     const c = t.columns[f.i]
+    if (actual[f.i] !== c.name) f.sourceName = actual[f.i]
     if (c.agg !== f.agg || c.unit !== f.unit)
       throw Error(c.name + ' 的聚合方式或货币不兼容，请先统一单位。')
     if ((numeric(f.role) || f.role === 'date') && f.missing + f.bad >= rows.length)

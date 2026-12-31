@@ -502,6 +502,7 @@ function drop(e: DragEvent) {
               <th>#</th>
               <th v-for="f in fields" :key="f.i">
                 {{ f.name }} <small>{{ roles[f.role] }}</small>
+                <div v-if="f.sourceName">源列 · {{ f.sourceName }}</div>
               </th>
             </tr>
           </thead>
@@ -601,6 +602,7 @@ function drop(e: DragEvent) {
               <td>{{ f.missing }} ({{ ((100 * f.missing) / count).toFixed(1) }}%)</td>
               <td>{{ fmt(f.unique) }}</td>
               <td class="reason">
+                <div v-if="f.sourceName">新表原列名 · {{ f.sourceName }}</div>
                 {{ f.why }} {{ f.range }}
                 <div v-if="f.warning">{{ f.warning }}</div>
               </td>
@@ -802,7 +804,7 @@ function drop(e: DragEvent) {
       <strong>{{ value(metric) }}</strong>
       <dl>
         <dt v-if="source">来源字段</dt>
-        <dd v-if="source">{{ source.name }}</dd>
+        <dd v-if="source">{{ source.sourceName || source.name }}</dd>
         <dt>聚合方式</dt>
         <dd>{{ metric.field === -2 ? '金额 ÷ 订单数' : aggs[metric.agg] }}</dd>
         <dt>筛选后记录</dt>
