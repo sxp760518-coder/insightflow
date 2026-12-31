@@ -133,3 +133,68 @@ it('记录数图表的度量标记不随删列而改变', () => {
   expect(next.q.date).toBe(-1)
   expect(next.notes.join()).toMatch(/跳过/)
 })
+it('别名需显式选择，旧模板仍可读，预选只占用无冲突的来源', () => {
+  const aliases = [['单据号'], ['下单日期'], ['区域', '片区'], ['实收金额']]
+  const t = capture('带别名的月报', old.fields, 2, board.specs, board.date, 'month', aliases)
+  const incoming = ['单据号', '下单日期', '区域', '实收金额']
+  const recovered = validate(JSON.parse(JSON.stringify(t)))
+  const plan = matchPlan(recovered, incoming)
+  expect(plan.missing.map((m) => m.suggested)).toEqual(incoming)
+  expect(matchPlan(template, incoming).missing.every((m) => !m.suggested)).toBe(true)
+  const links = Object.fromEntries(plan.missing.map((m) => [m.i, m.suggested]))
+  const next = prepare(t, incoming, rows, links)
+  expect(next.data.fields[2].aliases).toEqual(['区域', '片区'])
+  expect(analyze(next.data, next.q, next.views).cards[0].value).toBe(38)
+  expect(
+    JSON.stringify(capture('无别名', next.data.fields, 2, next.views, next.q.date, 'month')),
+  ).not.toContain('单据号')
+})
+it('同名优先，多个别名同时出现不预选，两个目标认领同一列不预选', () => {
+  const t = capture('冲突', old.fields, 2, board.specs, board.date, 'month', [
+    ['编号'],
+    [],
+    ['编号', '区域', '片区'],
+  ])
+  const multiple = matchPlan(t, ['订单号', '日期', '区域', '片区', '销售额'])
+  expect(multiple.missing[0]).toMatchObject({ conflict: true, suggested: '' })
+  const shared = matchPlan(t, ['编号', '日期', '销售额'])
+  expect(shared.missing.every((m) => m.conflict && !m.suggested)).toBe(true)
+  const exact = prepare(
+    t,
+    [...headers, '区域'],
+    rows.map((r) => [...r, '额外列']),
+  )
+  expect(exact.notes.join()).toMatch(/沿用同名列/)
+  expect(exact.data.fields[2].sourceName).toBeUndefined()
+  expect(exact.data.fields[4].agg).toBe('none')
+})
+it('别名预选后同样拦截币种变化及比例格式', () => {
+  const t = capture('核对', old.fields, 2, board.specs, board.date, 'month', [[], [], [], ['实收']])
+  const h = [...headers.slice(0, 3), '实收']
+  const links = { 3: matchPlan(t, h).missing[0].suggested }
+  for (const v of ['$20', '25%']) {
+    expect(() =>
+      prepare(
+        t,
+        h,
+        rows.map((r) => [...r.slice(0, 3), v]),
+        links,
+      ),
+    ).toThrow()
+  }
+})
+it('导入时拒绝畸形、空白、重复、自指或超长别名', () => {
+  for (const aliases of [
+    '区域',
+    ['  '],
+    ['区域', '区域 '],
+    ['地区'],
+    [{}],
+    ['a'.repeat(513)],
+    Array.from({ length: 21 }, (_, i) => String(i)),
+  ]) {
+    const dirty = JSON.parse(JSON.stringify(template))
+    dirty.columns[2].aliases = aliases
+    expect(() => validate(dirty)).toThrow()
+  }
+})

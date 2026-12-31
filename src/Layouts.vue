@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatValue } from './units'
 import { computed, ref, shallowRef } from 'vue'
 import { aggs, type Board, type Field, type Filters, type View } from './engine'
 import {
@@ -42,6 +43,20 @@ const mode = ref<'save' | 'choose' | 'review' | 'library' | 'map'>('library'),
   waiting = ref(false)
 const plan = shallowRef<MatchPlan>(),
   links = ref<Connections>({})
+const aliasOptions = computed(() =>
+  props.fields.flatMap((f) => (f.aliases ?? []).map((alias) => ({ i: f.i, name: f.name, alias }))),
+)
+const checked = ref<number[]>([])
+function aliasCount(t: Layout) {
+  return t.columns.reduce((n, c) => n + (c.aliases?.length ?? 0), 0)
+}
+const autofilled = computed(
+  () => plan.value?.missing.filter((m) => m.suggested && links.value[m.i] === m.suggested).length ?? 0,
+)
+function toggleAll() {
+  checked.value =
+    checked.value.length === aliasOptions.value.length ? [] : aliasOptions.value.map((_, i) => i)
+}
 const unresolved = computed(
   () => plan.value?.missing.filter((m) => m.required && !links.value[m.i]).length ?? 0,
 )
@@ -71,6 +86,11 @@ function failure(e: unknown) {
   problem.value = e instanceof Error ? e.message : '请检查文件。'
 }
 function current() {
+  const selected: string[][] = props.fields.map(() => [])
+  for (const j of checked.value) {
+    const row = aliasOptions.value[j]
+    if (row) selected[row.i].push(row.alias)
+  }
   return capture(
     title.value,
     props.fields,
@@ -78,6 +98,7 @@ function current() {
     props.board!.specs,
     props.board!.date,
     props.period,
+    selected,
   )
 }
 function begin(action: 'save' | 'choose' | 'library') {
@@ -85,6 +106,7 @@ function begin(action: 'save' | 'choose' | 'library') {
   problem.value = ''
   mode.value = action
   title.value = '我的看板'
+  checked.value = action === 'choose' ? aliasOptions.value.map((_, i) => i) : []
   modal.value?.showModal()
   try {
     if (action === 'choose') picked.value = current()
@@ -165,7 +187,7 @@ function stage(e: Event) {
       }
       if (m.plan) {
         plan.value = m.plan
-        links.value = Object.fromEntries((m.plan as MatchPlan).missing.map((v) => [v.i, '']))
+        links.value = Object.fromEntries((m.plan as MatchPlan).missing.map((v) => [v.i, v.suggested]))
         mode.value = 'map'
         return
       }
@@ -221,6 +243,21 @@ function apply() {
       <h2>存为模板</h2>
       <label>模板名称<input required maxlength="60" v-model.trim="title" /></label>
       <p>保留字段名、汇总方式、时间粒度和图表布局。不会保存原表、日期范围或选中的分类。</p>
+      <section v-if="aliasOptions.length" class="alias-panel">
+        <div>
+          <b>保存列名别名</b
+          ><button type="button" class="plain" @click="toggleAll">
+            {{ checked.length === aliasOptions.length ? '全部取消' : '全部选中' }}
+          </button>
+        </div>
+        <small>下次会预选勾选的对应关系。别名会写入本机模板或 JSON。</small>
+        <div class="alias-options">
+          <label v-for="(entry, j) in aliasOptions" :key="j">
+            <input type="checkbox" :value="j" v-model="checked" />
+            <span>{{ entry.name }}</span><span aria-hidden="true">←</span><b>{{ entry.alias }}</b>
+          </label>
+        </div>
+      </section>
       <small
         >本机模板与浏览器和页面地址关联。换设备或移动离线文件前，请下载
         JSON。分享前请核对字段名和标题。</small
@@ -236,7 +273,9 @@ function apply() {
       <p v-if="!library.length">在看板中点击「存为模板」，下次打开同结构的新表即可复用。</p>
       <div v-for="t in library" :key="t.title" class="template-row">
         <button class="plain" @click="choose(t)">{{ t.title }}</button><small
-          >{{ t.views.length }} 张图</small
+          >{{ t.views.length }} 张图<span v-if="aliasCount(t)">
+            · {{ aliasCount(t) }} 个别名</span
+          ></small
         >
         <button title="下载模板" @click="backup(t)"><Download /></button>
         <button title="删除模板" @click="remove(t)"><Trash2 /></button>
@@ -256,6 +295,9 @@ function apply() {
       >
       <template v-else-if="picked"
         ><p>模板含 {{ picked.columns.length }} 个字段，列序可以不同。改名的列可在下一步手动匹配。</p>
+        <small v-if="aliasCount(picked)" class="alias-note"
+          >含 {{ aliasCount(picked) }} 个列名别名，匹配后可修改。</small
+        >
         <small class="schema">{{ picked.columns.map((c) => c.name).join('、') }}</small>
         <label class="replace-input"
           ><FileSpreadsheet />选择新的 CSV 或 XLSX<input type="file" accept=".csv,.xlsx" @change="stage"
@@ -265,12 +307,20 @@ function apply() {
     </template>
     <template v-if="mode === 'map' && plan && file">
       <h2>匹配新表字段</h2>
-      <p>{{ file.name }} {{ sheet }} · 同名匹配 {{ plan.matched }} 列</p>
+      <p>
+        {{ file.name }} {{ sheet }} · 同名匹配 {{ plan.matched }} 列
+        <span class="alias-note" v-if="autofilled"> · 别名预选 {{ autofilled }} 列</span>
+      </p>
       <small>缺少模板字段时，请在右侧选择对应列。每列只能匹配一次，跳过的字段不再提供筛选。</small>
       <div class="mapping">
         <div v-for="m in plan.missing" :key="m.i" class="map-row">
           <div>
-            <b>{{ m.name }}</b><small>{{ m.required ? m.uses.join(' · ') : '可跳过' }}</small>
+            <b>{{ m.name }}</b>
+            <span v-if="m.suggested && links[m.i] === m.suggested" class="alias-badge">别名预选</span>
+            <small v-if="m.conflict && !links[m.i]" class="risk"
+              >别名有冲突，请核对「{{ m.candidates.join('、') }}」</small
+            >
+            <small>{{ m.required ? m.uses.join(' · ') : '可跳过' }}</small>
           </div>
           <select
             :aria-label="m.name + '对应列'"
@@ -320,15 +370,7 @@ function apply() {
       </div>
       <div class="new-metrics">
         <div v-for="m in result.board.cards" :key="m.field">
-          <small>{{ m.name }}</small><b>{{
-            m.value === null
-              ? '—'
-              : m.unit +
-                m.value.toLocaleString('zh-CN', {
-                  maximumFractionDigits: 2,
-                  style: m.ratio ? 'percent' : 'decimal',
-                })
-          }}</b>
+          <small>{{ m.name }}</small><b>{{ formatValue(m.value, m) }}</b>
         </div>
       </div>
       <p v-if="result.duplicates">保留 {{ result.duplicates }} 条额外重复行。</p>

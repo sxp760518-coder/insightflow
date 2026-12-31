@@ -1,3 +1,4 @@
+import { formatValue } from './units'
 import { aggs, type Chart, type Board } from './engine'
 function download(url: string, name: string) {
   const a = document.createElement('a')
@@ -36,11 +37,7 @@ export const escapeText = (s: string) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;')
-const fmt = (v: number | null, m: { unit: string; ratio: boolean }) =>
-  v === null
-    ? '—'
-    : m.unit +
-      v.toLocaleString('zh-CN', { maximumFractionDigits: 4, style: m.ratio ? 'percent' : 'decimal' })
+const fmt = (v: number | null, m: { unit: string; ratio: boolean }) => formatValue(v, m, 4)
 export function saveReport(board: Board, scope: string, demoName: string) {
   const e = escapeText
   const cards = board.cards

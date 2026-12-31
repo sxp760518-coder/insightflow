@@ -1,3 +1,4 @@
+import { amountUnit } from './units'
 export const roles = {
   date: '日期',
   category: '分类',
@@ -25,6 +26,7 @@ export type Field = {
   i: number
   name: string
   sourceName?: string
+  aliases?: string[]
   role: Role
   agg: Agg
   missing: number
@@ -200,22 +202,16 @@ export function profile(
       why = '已手动配置'
     }
     const symbols = new Set(
-      vals.map((s) => s.match(/^[¥￥$€£]/)?.[0].replace('￥', '¥')).filter(Boolean),
+      vals.map((s) => s.match(/^[¥￥$€£]/)?.[0].replace('￥', '¥')).filter((v): v is string => !!v),
     )
-    const unit =
-      role === 'amount'
-        ? symbols.size === 1
-          ? [...symbols][0]!
-          : /元|人民币|CNY/i.test(name)
-            ? '¥'
-            : ''
-        : ''
+    const { unit, conflict } =
+      role === 'amount' ? amountUnit(name, symbols) : { unit: '', conflict: false }
     const bad = role === 'date' ? n - dates : numeric(role) ? n - nums : 0
     let warning = ''
     if (numeric(role) && bad) warning = bad + ' 个非空值无法解析，汇总将忽略这些值'
     if (role === 'date' && bad) warning = bad + ' 个日期无效，趋势图将忽略这些值'
-    if (role === 'amount' && symbols.size > 1) {
-      warning = '检测到多种货币，请统一币种后重新导入'
+    if (conflict) {
+      warning = '表头与数值的货币标记冲突或包含多种货币，请先核对币种'
       agg = 'none'
     }
     if (
@@ -252,7 +248,7 @@ export function profile(
       warning,
       unit,
       range: role === 'date' && first ? first + ' 至 ' + last : undefined,
-      stats: numeric(role) ? summarize(parsed) : undefined,
+      stats: numeric(role) && !conflict ? summarize(parsed) : undefined,
     }
   })
   const key = fields.find((f) => f.role === 'id' && orderId(f.name))

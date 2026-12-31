@@ -1,3 +1,4 @@
+import { unitHint } from './units'
 import {
   aggs,
   blank,
@@ -15,7 +16,7 @@ import {
   type View,
 } from './engine'
 
-type Column = Pick<Field, 'name' | 'role' | 'agg' | 'unit'> & { many: boolean }
+type Column = Pick<Field, 'name' | 'role' | 'agg' | 'unit'> & { many: boolean; aliases?: string[] }
 export type Layout = {
   version: 1
   title: string
@@ -55,7 +56,20 @@ export function validate(t: Layout): Layout {
       !str(c.name, 512).trim()
     )
       fail()
-    return { name: c.name, role: c.role, agg: c.agg, unit: str(c.unit, 12), many: bool(c.many) }
+    const clean: Column = {
+      name: c.name,
+      role: c.role,
+      agg: c.agg,
+      unit: str(c.unit, 12),
+      many: bool(c.many),
+    }
+    if (c.aliases !== undefined) {
+      if (!Array.isArray(c.aliases) || c.aliases.length > 20) fail()
+      const aliases = c.aliases.map((a) => str(a, 512).trim())
+      if (aliases.some((a) => !a || a === c.name) || new Set(aliases).size !== aliases.length) fail()
+      if (aliases.length) clean.aliases = aliases
+    }
+    return clean
   })
   if (new Set(columns.map((c) => c.name)).size !== columns.length) fail()
   const at = (i: number) => (Number.isInteger(i) && columns[i] ? columns[i] : fail())
@@ -98,6 +112,7 @@ export function capture(
   views: View[],
   date: number,
   period: Filters['period'],
+  selected: string[][] = [],
 ): Layout {
   return validate({
     version: 1,
@@ -107,6 +122,7 @@ export function capture(
       role: f.role,
       agg: f.agg,
       unit: f.unit,
+      aliases: selected[f.i],
       many: f.role === 'id' && f.unique < count - f.missing,
     })),
     views,
@@ -129,26 +145,21 @@ export function matchPlan(template: Layout, headers: string[]) {
     if (t.date === i) uses.push('时间筛选')
     const charts = t.views.filter((v) => v.field === i || v.measure === i).length
     if (charts) uses.push(charts + ' 张图表')
-    return [{ i, name: c.name, uses, required: uses.length > 0 }]
+    const candidates = (c.aliases ?? []).filter((a) => available.includes(a))
+    return [{ i, name: c.name, uses, required: uses.length > 0, candidates }]
   })
-  return { missing, available, matched: t.columns.length - missing.length }
-}
-
-// A renamed column must not silently change the scale printed on the board.
-function unitHint(name: string) {
-  const key = name.trim().toLowerCase()
-  const scale =
-    key.match(/(?:万|亿|千|百)(?=元|美元|人民币|港元|欧元|日元|英镑)|(?:cents?|[（(]分[）)])$/)?.[0] ??
-    ''
-  const unit =
-    key.match(
-      /(?:人民币|rmb|cny|[¥￥]|美元|美金|usd|\$|欧元|eur|€|英镑|gbp|£|港元|港币|hkd|日元|jpy|元)/,
-    )?.[0] || ''
-  if (/^(人民币|rmb|cny|[¥￥]|元)$/.test(unit)) return scale + 'CNY'
-  if (/^(美元|美金|usd|\$)$/.test(unit)) return scale + 'USD'
-  if (/^(欧元|eur|€)$/.test(unit)) return scale + 'EUR'
-  if (/^(英镑|gbp|£)$/.test(unit)) return scale + 'GBP'
-  return scale + unit
+  // Do not assign an ambiguous source even when iterating in a different column order.
+  const claims = new Map<string, number>()
+  for (const m of missing) for (const a of m.candidates) claims.set(a, (claims.get(a) ?? 0) + 1)
+  return {
+    missing: missing.map((m) => {
+      const [alias] = m.candidates
+      const suggested = m.candidates.length === 1 && claims.get(alias) === 1 ? alias : ''
+      return { ...m, suggested, conflict: m.candidates.length > 0 && !suggested }
+    }),
+    available,
+    matched: t.columns.length - missing.length,
+  }
 }
 
 export type Connections = Record<number, string>
@@ -157,6 +168,14 @@ function align(template: Layout, headers: string[], links: Connections) {
   const { missing, available } = matchPlan(t, headers)
   const sources = t.columns.map((c) => c.name)
   const notes: string[] = []
+  for (const c of t.columns) {
+    if (!headers.includes(c.name)) continue
+    const also = c.aliases?.filter((a) => headers.includes(a)) ?? []
+    if (also.length)
+      notes.push(
+        '「' + c.name + '」与别名「' + also.join('、') + '」同时出现，沿用同名列「' + c.name + '」。',
+      )
+  }
   const omitted = new Set<number>()
   for (const m of missing) {
     const from = links[m.i]
@@ -245,6 +264,9 @@ export function prepare(template: Layout, headers: string[], rows: string[][], l
   for (const f of data.fields.slice(0, t.columns.length)) {
     const c = t.columns[f.i]
     if (actual[f.i] !== c.name) f.sourceName = actual[f.i]
+    const history = new Set(c.aliases ?? [])
+    if (f.sourceName && f.sourceName.length <= 512) history.add(f.sourceName)
+    if (history.size) f.aliases = Array.from(history).slice(-20)
     if (c.agg !== f.agg || c.unit !== f.unit)
       throw Error(c.name + ' 的聚合方式或货币不兼容，请先统一单位。')
     if ((numeric(f.role) || f.role === 'date') && f.missing + f.bad >= rows.length)

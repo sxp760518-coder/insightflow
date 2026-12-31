@@ -1,4 +1,4 @@
-import { july, august } from './july.mjs'
+import { july, august, september } from './july.mjs'
 import { chromium } from 'playwright-core'
 import { strict as assert } from 'node:assert'
 import * as XLSX from 'xlsx'
@@ -233,6 +233,71 @@ try {
       await btn('关闭')
       await group('地区', '华东')
       assert.equal(await page.locator('.metrics strong').nth(1).innerText(), '248')
+      const sep = september()
+      await writeFile('test-results/september.xlsx', sep)
+      const newMonth = async () => {
+        await page.locator('.layouts input[accept=".csv,.xlsx"]').setInputFiles({
+          name: '九月销售明细（合成）.xlsx',
+          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          buffer: sep,
+        })
+        await page.getByText(/别名预选 3 列/).waitFor()
+        assert.equal(await map('地区').inputValue(), '区域')
+        assert.equal(await map('订单日期').inputValue(), '下单日期')
+        assert.equal(await map('商品实付（元）').inputValue(), '实收金额（元）')
+        assert(await review.isEnabled())
+      }
+      await btn('换数据')
+      await newMonth()
+      await btn('取消')
+      assert.equal(await page.locator('.metrics strong').nth(1).innerText(), '248')
+      await btn('存为模板')
+      await page.getByLabel('模板名称').fill('销售月报')
+      assert.equal(await page.locator('.alias-options :checked').count(), 0)
+      await btn('全部选中')
+      assert.equal(await page.locator('.alias-options :checked').count(), 3)
+      await page.mouse.move(1, 1)
+      await page.screenshot({ path: 'test-results/alias-save.png' })
+      await btn('保存到本机')
+      const exported = page.waitForEvent('download')
+      await page.getByTitle('下载模板').click()
+      const json = await readFile(await (await exported).path())
+      assert(!/A1001|华东|销售明细-八月/.test(json.toString()))
+      assert.equal(JSON.parse(json).columns.flatMap((c) => c.aliases ?? []).length, 3)
+      await writeFile('test-results/monthly.json', json)
+      await btn('关闭')
+      await page.reload()
+      await btn('我的模板')
+      await btn('销售月报')
+      await newMonth()
+      await fits()
+      await page.screenshot({ path: 'test-results/alias-match.png' })
+      await map('地区').selectOption('')
+      assert(await review.isDisabled())
+      await btn('取消')
+      await btn('我的模板')
+      await page
+        .locator('.layouts input[accept=".json"]')
+        .setInputFiles({ name: '月报模板.json', mimeType: 'application/json', buffer: json })
+      await newMonth()
+      await review.click()
+      await btn('确认并应用')
+      assert.deepEqual(await page.locator('.metrics strong').allInnerTexts(), [
+        '¥123,600',
+        '600',
+        '500',
+        '¥206',
+      ])
+      await page.locator('.graph canvas').first().waitFor()
+      await page.waitForTimeout(300)
+      await page.screenshot({ path: 'test-results/sep-board.png' })
+      await group('地区', '华东')
+      assert.equal(await page.locator('.metrics strong').nth(1).innerText(), '240')
+      await home()
+      await btn('我的模板')
+      page.once('dialog', (dialog) => dialog.accept())
+      await page.getByTitle('删除模板').click()
+      await btn('关闭')
       await page.setViewportSize({ width: 1440, height: 900 })
     }
     await home()
@@ -326,6 +391,16 @@ try {
   assert.match(await page.locator('table').innerText(), /2026-02-01/)
   await btn('生成看板')
   assert.equal(await page.locator('.metrics strong').first().innerText(), '50')
+  await home()
+  await upload('currency.csv', Buffer.from('地区,销售额（美元）,成本金额（万元）\n东,15,2\n西,30,4'))
+  await btn('生成看板')
+  assert.deepEqual(await page.locator('.metrics strong').allInnerTexts(), ['$45', '6万元'])
+  await page.locator('canvas').first().waitFor()
+  await btn('导出')
+  const currencyDownload = page.waitForEvent('download')
+  await btn('下载 HTML')
+  const currencyReport = await readFile(await (await currencyDownload).path(), 'utf8')
+  assert(currencyReport.includes('$45') && currencyReport.includes('6万元'))
   await home()
   await upload('bad.csv', Buffer.from('name,amount\nx,2,4'))
   await page.getByRole('alert').waitFor()

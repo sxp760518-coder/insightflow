@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatValue } from './units'
 import { computed, defineAsyncComponent, ref } from 'vue'
 import {
   ShieldCheck,
@@ -90,14 +91,7 @@ const metric = computed(() => board.value?.cards[selected.value]),
   source = computed(() => fields.value[metric.value?.field ?? -1])
 const warnings = computed(() => fields.value.filter((f) => f.warning))
 const fmt = (v: number) => v.toLocaleString('zh-CN')
-const value = (m: Board['cards'][0]) =>
-  m.value === null
-    ? '—'
-    : m.unit +
-      m.value.toLocaleString('zh-CN', {
-        maximumFractionDigits: 2,
-        style: m.ratio ? 'percent' : 'decimal',
-      })
+const value = (m: Board['cards'][0]) => formatValue(m.value, m)
 
 const editing = ref(false),
   editor = ref<View>(),

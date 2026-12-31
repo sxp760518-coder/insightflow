@@ -147,7 +147,10 @@ self.onmessage = async ({ data: m }) => {
       options[m.i] = { role: m.role, agg: m.agg }
       const previous = data.fields
       data = profile(names, data.rows, options)
-      data.fields.forEach((f) => (f.sourceName = previous[f.i].sourceName))
+      data.fields.forEach((f) => {
+        f.sourceName = previous[f.i].sourceName
+        f.aliases = previous[f.i].aliases
+      })
     }
     const start = (m.page || 0) * 12
     if (m.action === 'page') {

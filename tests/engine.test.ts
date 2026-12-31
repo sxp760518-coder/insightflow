@@ -1,3 +1,4 @@
+import { formatValue, unitHint } from '../src/units'
 import { it, expect } from 'vitest'
 import { profile, analyze, blank, aggregate, choices, dateOf, numberOf } from '../src/engine'
 const demo = profile(
@@ -121,4 +122,37 @@ it('记录数说明不会误用订单或客户的去重口径', () => {
   const [card] = analyze(d, blank()).cards
   expect(card.value).toBe(2)
   expect(card.reason).toMatch(/保留重复行/)
+})
+it('币种和数量级独立识别，金额展示不偷偷换算', () => {
+  for (const [header, text] of [
+    ['元', '¥12'],
+    ['人民币', '¥12'],
+    ['美元', '$12'],
+    ['USD', '$12'],
+    ['欧元', '€12'],
+    ['日元', 'JPY 12'],
+    ['港元', 'HK$12'],
+    ['英镑', '£12'],
+    ['万元', '12万元'],
+    ['万美元', '12万美元'],
+  ]) {
+    const d = profile(['销售额（' + header + '）'], [['12']])
+    const m = analyze(d, blank()).cards[0]
+    expect(formatValue(m.value, m)).toBe(text)
+  }
+  expect(unitHint('实收金额（元）')).toBe(unitHint('实付（CNY）'))
+  expect(unitHint('实收金额（万元）')).not.toBe(unitHint('实付（元）'))
+  expect(unitHint('销售额（美元）')).not.toBe(unitHint('实收（元）'))
+})
+it('表头与单元格币种冲突时抑制汇总和描述统计', () => {
+  for (const [name, v] of [
+    ['销售额（元）', '$10'],
+    ['销售额（美元）', '¥20'],
+    ['销售额 USD / EUR', '20'],
+  ]) {
+    const f = profile([name], [[v]], { 0: { role: 'amount', agg: 'sum' } }).fields[0]
+    expect(f.agg).toBe('none')
+    expect(f.warning).toMatch(/货币/)
+    expect(f.stats).toBeUndefined()
+  }
 })

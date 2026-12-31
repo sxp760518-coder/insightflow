@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatValue } from './units'
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { init, use, type ECharts } from 'echarts/core'
 import { BarChart, LineChart, PieChart } from 'echarts/charts'
@@ -17,15 +18,7 @@ function draw() {
   const bar = kind === 'bar',
     line = kind === 'line',
     ring = kind === 'ring'
-  const fmt = (v: number) =>
-    v == null
-      ? '—'
-      : unit +
-        new Intl.NumberFormat('zh-CN', {
-          maximumFractionDigits: 2,
-          notation: Math.abs(v) >= 10000 ? 'compact' : 'standard',
-          style: ratio ? 'percent' : 'decimal',
-        }).format(v)
+  const fmt = (v: number) => formatValue(v, { unit, ratio }, 2, true)
   const category = {
     type: 'category',
     data: labels,

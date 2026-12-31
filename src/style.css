@@ -1266,3 +1266,61 @@ dialog.zoom {
     bottom: -16px;
   }
 }
+.alias-panel {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 13px;
+  margin: 14px 0;
+}
+.alias-panel > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.alias-panel > small {
+  margin: 0 0 8px;
+}
+.alias-options {
+  max-height: 28vh;
+  overflow-y: auto;
+}
+.alias-panel .alias-options label {
+  cursor: pointer;
+  align-items: center;
+  grid-template-columns: 18px minmax(0, 1fr) 14px minmax(0, 1fr);
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.alias-panel .alias-options input[type='checkbox'] {
+  accent-color: var(--green);
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  padding: 0;
+}
+.alias-note,
+.alias-badge {
+  color: var(--green);
+  font-weight: 600;
+}
+.alias-badge {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 20px;
+  padding: 0 7px;
+  margin-left: 9px;
+  border-radius: 5px;
+  background: #e6f6f1;
+}
+.template-row button:not(.plain) {
+  flex-shrink: 0;
+}
+@media (max-width: 450px) {
+  .template-row {
+    flex-wrap: wrap;
+  }
+  .alias-panel {
+    padding: 8px;
+  }
+}

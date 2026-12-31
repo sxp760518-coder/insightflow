@@ -36,3 +36,31 @@ export function august() {
   XLSX.utils.book_append_sheet(workbook, sheet, '八月销售明细（合成）')
   return XLSX.write(workbook, { bookType: 'xlsx', type: 'buffer' })
 }
+export function september() {
+  const wb = XLSX.utils.book_new()
+  const rows = [['区域', '客户编号', '实收金额（元）', '订单编号', '下单日期', '品类', '原价（万元）']]
+  for (let i = 0; i < 600; i++) {
+    const day = Math.floor(i / 20)
+    const date = '2026-09-' + String(day + 1).padStart(2, '0')
+    const region = ['华东', '华南', '华北', '西部'][i % 10 < 4 ? 0 : i % 10 < 7 ? 1 : i % 10 < 9 ? 2 : 3]
+    const total = 110 + (i % 20) * 4 + day * 4
+    const add = i % 5 === 0 ? 30 : 0
+    const push = (amount, k) =>
+      rows.push([
+        region,
+        'C' + (1001 + (i % 500)),
+        amount,
+        'S' + (1001 + i),
+        date,
+        ['数码', '服饰', '家居'][k % 3],
+        (amount + 5) / 10000,
+      ])
+    push(total - add, i)
+    if (add) push(add, i + 1)
+  }
+  const sheet = XLSX.utils.aoa_to_sheet(rows)
+  sheet['!cols'] = [10, 16, 21, 15, 16, 10, 19].map((wch) => ({ wch }))
+  sheet['!autofilter'] = { ref: sheet['!ref'] }
+  XLSX.utils.book_append_sheet(wb, sheet, '九月销售明细（合成）')
+  return XLSX.write(wb, { bookType: 'xlsx', type: 'buffer' })
+}
