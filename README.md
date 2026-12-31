@@ -1,12 +1,27 @@
 # InsightFlow
 
-在浏览器里把一张 CSV 或 XLSX 表转换成可筛选、可核对的看板。当前为本地预览版 V0.5。
+**把一张表变成能核对数字的交互看板。** 导入 CSV 或 Excel，在本机浏览器里查看趋势、调整汇总方式、导出报告。下个月换一张表，原来的图表布局和列名对应关系可以继续用。
 
-[功能与实现](docs/design.md) · [测试与性能](docs/validation.md) · [第三方组件](docs/dependencies.md)
+**[下载 Windows 离线体验包 · v0.5.1](https://github.com/sxp760518-coder/insightflow/releases/download/v0.5.1/InsightFlow-v0.5.1.zip)** · [版本说明](https://github.com/sxp760518-coder/insightflow/releases/tag/v0.5.1) · [设计与计算规则](docs/design.md) · [测试与性能](docs/validation.md) · [第三方组件](docs/dependencies.md)
+
+解压后用 Chrome 或 Edge 打开 `InsightFlow.html`。不需要账号或本地服务器。示例数据均为合成数据。
 
 ![销售经营示例，12,580 行明细对应 8,000 笔订单](docs/sales.png)
 
-## 快速体验
+## 一分钟试用
+
+1. 首页点「使用指南 → 查看订单去重示例」。12,580 行商品明细对应 8,000 笔订单，同一订单里的多件商品只计一单。
+2. 关闭计算依据，点击华东条形。订单数随筛选变为 3,200，客单价按命中明细重新计算。
+3. 回到首页，在「我的模板」中打开随包提供的 `monthly.json`，再选择 `september.xlsx`。核对三组预选的列名，确认后检查 600 单、实付 123,600 元、客单价 206 元。
+
+| 使用场景 | 应用如何处理 |
+|---|---|
+| 多行明细中出现相同的整单金额 | 暂停自动求和，提示确认原表每行的含义 |
+| 需要核查一张图的数据来源 | 点击指标查看字段、汇总方式和有效行数，按类别筛选并重算 |
+| 每月列序或列名发生变化 | 优先匹配同名列，唯一别名可预选，冲突由用户确认 |
+| 需要把当前结果交给同事 | 导出单图 PNG 或静态 HTML 报告，分享前核对分类标签和筛选值 |
+
+## 从源码运行
 
 使用 Node.js 24 和 pnpm 11。在项目目录按顺序运行以下命令。
 
@@ -25,7 +40,7 @@ pnpm dev
 
 在 PowerShell 中设置 `$env:PORTABLE='1'` 后运行 `pnpm smoke`，浏览器会进入离线模式，直接读取单文件版测试。结束后可用 `Remove-Item Env:PORTABLE` 恢复默认测试目标。
 
-## 本地验证
+## 开发与发布验证
 
 ```sh
 pnpm test
@@ -33,6 +48,8 @@ pnpm build
 pnpm smoke
 pnpm preview
 ```
+
+执行 `pnpm release:check` 可依次运行单元测试、生产构建、离线构建、Chrome 网页回归和 Edge 断网回归。运行前请清除自定义的 PORTABLE、BROWSER 环境变量。只安装了 Chrome 的环境可指定 OFFLINE_BROWSER=chrome。
 
 浏览器测试使用本机 Chrome。设置环境变量 BROWSER=msedge 可改用 Edge，测试服务只监听 127.0.0.1:4196。截图位于不提交的 test-results 目录。
 
@@ -61,7 +78,7 @@ pnpm preview
 
 ## 三个月的换表示例
 
-本地运行 `pnpm smoke` 会在 `test-results/july.xlsx` 生成一份合成七月销售表。在「销售经营」示例中直接换入，可核对 372 行明细、310 单、240 位客户、49,600 元和 160 元客单价。
+体验包内含下列文件。开发者运行 `pnpm smoke` 也会在 `test-results/july.xlsx` 生成一份合成七月销售表。在「销售经营」示例中直接换入，可核对 372 行明细、310 单、240 位客户、49,600 元和 160 元客单价。
 
 接着换入同目录的 `august.xlsx`。将订单日期、地区、商品实付（元）分别关联到下单日期、区域、实收金额（元），渠道保留「跳过此列」。可先故意选择原价（万元），查看单位冲突后再改回。八月合计 775 行、620 单、475 位客户、116,560 元和 188 元客单价，华东 248 单。
 

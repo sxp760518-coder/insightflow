@@ -1,6 +1,6 @@
 {
   "name": "insightflow",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.25.0",
@@ -11,7 +11,8 @@
     "test": "vitest run",
     "portable": "node portable.mjs",
     "smoke": "node tests/browser.mjs",
-    "bench": "node tests/bench.mjs"
+    "bench": "node tests/bench.mjs",
+    "release:check": "pnpm test && pnpm build && pnpm portable && pnpm smoke && node tests/offline.mjs"
   },
   "dependencies": {
     "@lucide/vue": "^1.96.0",

@@ -1,6 +1,6 @@
 # 运行时组件
 
-按本次安装的包清单记录，准确版本见 pnpm-lock.yaml。单文件构建由 portable.mjs 收集随包提供的许可证、版权和公告文件，嵌入 HTML 的 third-party-notices 节点。发布网页构建时也应携带相应声明。
+按本次安装的包清单记录，准确版本见 pnpm-lock.yaml。单文件构建由 portable.mjs 收集随包提供的许可证、版权和公告文件，嵌入 HTML 的 third-party-notices 节点。离线构建同时生成 dist/THIRD-PARTY-NOTICES.txt，发布网页构建时应一并携带。
 
 | 组件 | 版本 | 包清单许可 | 用途 |
 |---|---|---|---|

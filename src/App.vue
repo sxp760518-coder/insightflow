@@ -2,6 +2,7 @@
 import { formatValue } from './units'
 import { computed, defineAsyncComponent, ref } from 'vue'
 import {
+  BookOpen,
   ShieldCheck,
   ArrowRight,
   ArrowUpFromLine,
@@ -32,6 +33,13 @@ import {
 import CategoryPicker from './CategoryPicker.vue'
 import Layouts, { type Staged } from './Layouts.vue'
 const layouts = ref<InstanceType<typeof Layouts>>()
+const guide = ref<HTMLDialogElement>()
+function guidedExample() {
+  guide.value?.close()
+  open(undefined, 0)
+  focusOrder = true
+}
+let focusOrder = false
 import Editor from './Editor.vue'
 import { saveChart, saveReport } from './export'
 import {
@@ -51,19 +59,19 @@ const Plot = defineAsyncComponent(() => import('./Plot.vue'))
 const examples = [
   {
     name: '销售经营',
-    desc: '订单、地区与品类',
+    desc: '12,580 行明细，多少笔订单？',
     icon: ShoppingBag,
     path: 'M0 34L12 30L24 31L36 19L48 24L60 15L72 16L84 6L96 10L108 2',
   },
   {
     name: '用户行为',
-    desc: '访问渠道与活跃用户',
+    desc: '哪个渠道的活跃用户最多？',
     icon: Users,
     path: 'M0 35L12 29L24 20L36 24L48 12L60 25L72 28L84 16L96 21L108 7',
   },
   {
     name: '设备测量',
-    desc: '站点、温度与湿度',
+    desc: '哪个站点的温度中位数最高？',
     icon: Activity,
     path: 'M0 23L12 15L24 29L36 20L48 22L60 5L72 19L84 27L96 12L108 17',
   },
@@ -197,6 +205,7 @@ function clear() {
   busy.value = false
 }
 function home() {
+  focusOrder = false
   editing.value = false
   editor.value = undefined
   enlarged.value = -1
@@ -281,7 +290,13 @@ function bindWorker() {
       if (screen.value === 'home') screen.value = demo.value ? 'board' : 'data'
     }
     if (m.preview) preview.value = m.preview
-    if (m.board) board.value = m.board
+    if (m.board) {
+      board.value = m.board
+      if (focusOrder) {
+        selected.value = m.board.cards.findIndex((c: Board['cards'][0]) => c.name === '订单数')
+        focusOrder = false
+      }
+    }
   }
 }
 function filter() {
@@ -373,6 +388,9 @@ function drop(e: DragEvent) {
         </button>
       </nav>
     </template>
+    <button v-if="screen === 'home'" class="guide-btn plain" @click="guide?.showModal()">
+      <BookOpen />使用指南
+    </button>
     <button v-if="screen === 'home'" class="library-btn" @click="layouts?.begin('library')">
       我的模板
     </button>
@@ -393,6 +411,28 @@ function drop(e: DragEvent) {
     <TriangleAlert />{{ error
     }}<button class="plain" aria-label="关闭" @click="error = ''"><X /></button>
   </div>
+  <dialog ref="guide" class="quick-guide" aria-labelledby="guide-title">
+    <div class="sidehead">
+      <h2 id="guide-title">为什么三行明细只有两笔订单？</h2>
+      <button class="plain" aria-label="关闭指南" @click="guide?.close()"><X /></button>
+    </div>
+    <p>订单 A 购买两件商品，订单 B 购买一件。表里有三行，实际只有两笔订单。</p>
+    <div class="guide-proof">
+      <span>3 行明细</span><b>A</b><b>A</b><b>B</b><ArrowRight /><strong>2 笔订单</strong>
+    </div>
+    <ol>
+      <li><b>核对数字</b>　下方示例会打开「计算依据」，展示哪些订单号只计一次。</li>
+      <li><b>筛选地区</b>　关闭面板，点击华东条形，查看订单数如何变化。点击「重置」返回全部数据。</li>
+      <li>
+        <b>换成自己的表</b>　点左上角返回，导入 CSV 或 XLSX，在「字段与口径」确认每行含义后生成看板。
+      </li>
+    </ol>
+    <small>文件不上传。限 15 MB、20 万行、200 列、100 万个数据单元格。关闭页面后需要重新导入。</small>
+    <div class="actions">
+      <button class="plain" @click="guide?.close()">返回</button
+      ><button class="primary" @click="guidedExample">查看订单去重示例<ArrowRight /></button>
+    </div>
+  </dialog>
   <main
     v-if="screen === 'home'"
     class="home"
@@ -403,7 +443,7 @@ function drop(e: DragEvent) {
     <template v-if="!sheets.length">
       <div class="intro">
         <h1>从一张表格开始分析</h1>
-        <p>导入数据，自动识别字段，生成可以核对每个数字的交互看板。</p>
+        <p>导入数据生成交互看板，点击指标核对计算依据，下个月换表继续用。</p>
       </div>
       <input
         ref="input"

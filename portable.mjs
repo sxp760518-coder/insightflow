@@ -52,8 +52,12 @@ for (const name of ['vue', '@lucide/vue', 'papaparse', 'xlsx', 'echarts', 'zrend
   notices.push(name)
   for (const file of files) notices.push(await readFile(join(dir, file), 'utf8'))
 }
+await writeFile('dist/THIRD-PARTY-NOTICES.txt', notices.join('\n'))
 const credits = notices.join('\n').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
 await writeFile(
   'dist/InsightFlow.html',
-  app.replace(/<\/body>(?=\s*<\/html>\s*$)/i, () => '<pre hidden id="third-party-notices">' + credits + '</pre></body>'),
+  app.replace(
+    /<\/body>(?=\s*<\/html>\s*$)/i,
+    () => '<pre hidden id="third-party-notices">' + credits + '</pre></body>',
+  ),
 )

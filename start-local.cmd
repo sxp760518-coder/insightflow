@@ -3,9 +3,18 @@ setlocal
 cd /d "%~dp0"
 set "NODE=node.exe"
 where node.exe >nul 2>&1
-if errorlevel 1 set "NODE=%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe"
+if errorlevel 1 set "NODE="
+if exist "dist\InsightFlow.html" (
+ start "" "%~dp0dist\InsightFlow.html"
+ exit /b 0
+)
 if not exist "dist\index.html" (
  echo Run pnpm install and pnpm build first.
+ pause
+ exit /b 1
+)
+if not defined NODE (
+ echo Install Node.js 24 or open the portable HTML file.
  pause
  exit /b 1
 )

@@ -1033,8 +1033,9 @@ dialog.zoom {
     width: 16px;
   }
 }
-.library-btn {
+.guide-btn {
   margin-left: auto;
+  color: var(--green);
 }
 .library-btn + .local {
   margin-left: 0;
@@ -1322,5 +1323,112 @@ dialog.zoom {
   }
   .alias-panel {
     padding: 8px;
+  }
+}
+.quick-guide {
+  width: min(490px, 94vw);
+}
+.quick-guide ol {
+  padding-left: 21px;
+  color: #42596a;
+  line-height: 1.75;
+}
+.quick-guide li + li {
+  margin-top: 8px;
+}
+.quick-guide li::marker,
+.quick-guide b {
+  color: var(--green);
+  font-weight: 600;
+}
+.guide-proof {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  justify-content: center;
+  background: #ecf8f5;
+  border-radius: 9px;
+  margin: 15px 0;
+  padding: 16px 6px;
+}
+.guide-proof b {
+  background: white;
+  padding: 5px 9px;
+  border: 1px solid #cce3df;
+  border-radius: 5px;
+}
+.guide-proof strong {
+  color: var(--green);
+  font-size: 16px;
+}
+@media (min-width: 631px) and (max-height: 800px) {
+  .home {
+    padding: clamp(16px, 3.5vh, 30px) 0 8px;
+  }
+  .intro {
+    margin-bottom: 18px;
+  }
+  .intro h1 {
+    font-size: clamp(27px, 5vh, 36px);
+  }
+  .intro p {
+    margin-top: 7px;
+    font-size: 14px;
+  }
+  .dropzone {
+    gap: 10px;
+    padding: clamp(13px, 2.5vh, 22px);
+  }
+  .fileart {
+    width: 49px;
+    height: 49px;
+    border-radius: 12px;
+  }
+  .fileart > svg {
+    width: 27px;
+    height: 27px;
+  }
+  .choose {
+    padding: 9px 28px;
+  }
+  .sample-head {
+    margin: 19px 0 10px;
+  }
+  .samples {
+    gap: 12px;
+  }
+  .samples button {
+    padding: 13px 15px;
+  }
+  .spark {
+    height: 28px;
+    margin-top: 5px;
+  }
+  .footer {
+    margin: 16px auto 8px;
+  }
+}
+@media (max-width: 630px) {
+  .samples .muted {
+    max-width: 68%;
+    white-space: normal;
+  }
+  .samples .spark {
+    right: 9%;
+    width: 20%;
+    top: 22px;
+  }
+  .quick-guide {
+    padding: 16px;
+  }
+  .guide-proof {
+    gap: 5px;
+    font-size: 12px;
+  }
+  .guide-proof strong {
+    font-size: 14px;
+  }
+  .guide-proof b {
+    padding: 4px 7px;
   }
 }
