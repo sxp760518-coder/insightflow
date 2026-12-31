@@ -125,7 +125,7 @@ self.onmessage = async ({ data: m }) => {
       postMessage({ preview: data.rows.slice(start, start + 12) })
       return
     }
-    const board = analyze(data, m.q || blank())
+    const board = analyze(data, m.q || blank(), m.views)
     postMessage({
       board,
       ...(m.action === 'filter'

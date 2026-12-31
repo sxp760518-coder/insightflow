@@ -781,3 +781,255 @@ dd {
     font-size: 12px;
   }
 }
+.field-btn {
+  margin-left: auto;
+  color: var(--green);
+  font-size: 13px;
+}
+.title .warnlink {
+  margin-left: 0;
+}
+.filters .picker {
+  font-size: 13px;
+  max-width: 200px;
+  overflow-wrap: anywhere;
+}
+.filtered,
+.pills button,
+.tools button[aria-pressed='true'] {
+  background: #e4f5f0;
+  border-color: #9bd6c9;
+  color: var(--green);
+}
+.pills,
+.actions,
+.editbar,
+.graphhead,
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pills,
+.editbar {
+  margin-bottom: 14px;
+}
+.pills button {
+  min-height: 29px;
+  font-size: 13px;
+  padding: 2px 9px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.pills button svg {
+  width: 14px;
+}
+.editbar {
+  padding: 12px 16px;
+  border-color: #aae0d4;
+}
+.editbar small {
+  margin-right: auto;
+}
+.editbar button {
+  min-height: 32px;
+  font-size: 13px;
+}
+.graphhead {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+}
+.graphhead h2 {
+  flex: 1;
+  min-width: 0;
+}
+.graphhead .tools {
+  flex-shrink: 0;
+}
+.tools button {
+  font-size: 13px;
+  border: 0;
+  min-height: 25px;
+  padding: 3px 5px;
+  color: #607384;
+}
+.tools svg {
+  width: 16px;
+  height: 16px;
+}
+.graph > .tools {
+  padding: 0 0 9px;
+  border-bottom: 1px solid #edf1f2;
+  margin-bottom: 10px;
+}
+.grip {
+  display: flex;
+  color: #557168;
+  cursor: grab;
+  margin-right: auto;
+  padding: 6px;
+}
+.hint {
+  color: var(--green);
+}
+.graph.tall .plot {
+  height: 360px;
+}
+.graph:has(.interactive) {
+  border-color: #d3e2e2;
+}
+.charts .graph:only-child {
+  grid-column: 1/-1;
+}
+dialog {
+  font: inherit;
+  color: inherit;
+  width: min(408px, 92vw);
+  border: 1px solid #dee7e6;
+  border-radius: 15px;
+  padding: 23px;
+  box-shadow: 0 20px 80px #10252924;
+  overflow-wrap: anywhere;
+}
+dialog::backdrop {
+  background: #13253557;
+}
+dialog p,
+dialog small {
+  display: block;
+  line-height: 1.65;
+  margin-top: 10px;
+}
+dialog form label {
+  display: grid;
+  gap: 6px;
+  color: #34475c;
+  margin-top: 14px;
+  font-size: 13px;
+}
+dialog form input,
+dialog form select,
+.pick-dialog input[type='search'] {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  max-width: none;
+  margin: 0;
+}
+.actions {
+  margin-top: 20px;
+  justify-content: flex-end;
+}
+.actions .plain {
+  margin-right: auto;
+}
+.pick-dialog .choices {
+  display: grid;
+  gap: 3px;
+  max-height: 44vh;
+  overflow: auto;
+  margin-top: 12px;
+}
+.pick-dialog input[type='search'] {
+  margin-top: 12px;
+}
+.choices label {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 6px;
+  color: #283d52;
+  font-size: 14px;
+}
+.choices label:hover,
+.choices label:has(:checked) {
+  background: #edf8f5;
+}
+.choices input {
+  min-height: 16px;
+  height: 16px;
+  width: 16px;
+  flex: none;
+  accent-color: var(--green);
+}
+dialog.zoom {
+  width: min(1300px, 95vw);
+}
+.zoom .plot {
+  height: 68vh;
+}
+@media (max-width: 720px) {
+  header {
+    gap: 6px;
+    padding: 0 9px;
+  }
+  header nav {
+    margin-left: auto;
+  }
+  header nav button,
+  header button:last-child {
+    margin: 0;
+    padding: 0 6px;
+    font-size: 13px;
+  }
+  header button:not(.brand) svg {
+    display: none;
+  }
+  .report-btn {
+    margin-left: 0 !important;
+  }
+  .field-btn {
+    margin: 0;
+  }
+  .editbar small {
+    display: none;
+  }
+  .tools {
+    gap: 4px;
+  }
+  .title {
+    gap: 6px;
+  }
+  .title h1 {
+    font-size: 18px;
+  }
+}
+@media (max-width: 430px) {
+  header {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 7px 9px;
+  }
+  .brand {
+    font-size: 16px;
+    padding: 0;
+    gap: 4px;
+  }
+  header button:not(.brand) {
+    font-size: 12px;
+    padding: 0 5px;
+  }
+  header nav {
+    gap: 0;
+  }
+  header nav button {
+    min-height: 35px;
+  }
+}
+.plot {
+  min-height: var(--min-height, 0px);
+}
+.grip svg {
+  pointer-events: none;
+}
+.graphhead h2 {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .choices input[type='checkbox'] {
+    width: 16px;
+  }
+}

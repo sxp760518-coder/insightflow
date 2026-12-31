@@ -39,7 +39,7 @@ export type Filters = {
   date: number
   start: string
   end: string
-  groups: Record<number, string>
+  groups: Record<number, string[]>
   period: 'auto' | 'day' | 'month' | 'year'
 }
 export const blank = (): Filters => ({ date: -1, start: '', end: '', groups: {}, period: 'auto' })
@@ -249,8 +249,29 @@ export function aggregate(rows: string[][], f: Field | undefined, agg: Agg): num
   if (!Number.isFinite(sum) || Math.abs(sum) > Number.MAX_SAFE_INTEGER) return null
   return sum / (cents ? 100 : 1) / (agg === 'avg' ? ns.length : 1)
 }
+export type View = {
+  id: string
+  kind: 'line' | 'column' | 'bar' | 'ring' | 'hist'
+  field: number
+  measure: number
+  title: string
+  top: number
+  wide: boolean
+  tall: boolean
+}
+export const kinds = { line: '折线图', column: '柱状图', bar: '条形图', ring: '环形图', hist: '直方图' }
+export const view = (id: string, kind: View['kind'], field: number, measure: number): View => ({
+  id,
+  kind,
+  field,
+  measure,
+  title: '',
+  top: 8,
+  wide: false,
+  tall: false,
+})
 export type Chart = {
-  kind: 'line' | 'bar' | 'ring' | 'hist'
+  kind: View['kind']
   title: string
   why: string
   labels: string[]
@@ -258,8 +279,151 @@ export type Chart = {
   unit: string
   ratio: boolean
   field: number
+  keys?: string[]
+  colors?: number[]
 }
-export function analyze(data: Data, q: Filters) {
+export function metricName(f?: Field) {
+  if (!f) return '记录数'
+  if (f.role === 'id' && f.agg === 'distinct' && orderId(f.name)) return '订单数'
+  if (f.role === 'id' && f.agg === 'distinct' && customer(f.name)) return '客户数'
+  return (
+    f.name.replace(/（元）$/, '') +
+    (f.agg === 'sum' && f.role === 'amount' ? '' : f.agg === 'sum' ? '合计' : ' · ' + aggs[f.agg])
+  )
+}
+export function canRing(f?: Field) {
+  return !f || f.agg === 'count' || (f.agg === 'sum' && f.role !== 'ratio')
+}
+function drawChart(spec: View, rows: string[][], fields: Field[], q: Filters): Chart {
+  const dimension = fields[spec.field],
+    measure = fields[spec.measure]
+  const agg = measure?.agg ?? 'rows'
+  const label = metricName(measure)
+  const counting = agg === 'distinct' || agg === 'count' || agg === 'rows'
+  const base = {
+    kind: spec.kind,
+    field: spec.field,
+    unit: counting ? '' : measure.unit,
+    ratio: !counting && measure.role === 'ratio',
+  }
+  const empty = (why: string): Chart => ({
+    ...base,
+    title: spec.title || dimension.name + ' · ' + kinds[spec.kind],
+    why,
+    labels: [],
+    values: [],
+  })
+  const grouped = (f: Field, key: (s: string) => string | null) => {
+    const map = new Map<string, string[][]>()
+    for (const r of rows) {
+      const k = key(r[f.i].trim())
+      if (k === null) continue
+      if (!map.has(k)) map.set(k, [])
+      map.get(k)!.push(r)
+    }
+    return [...map]
+      .map(([k, list]) => ({ k, v: aggregate(list, measure, agg) }))
+      .filter((p) => p.v !== null)
+  }
+  if (spec.kind === 'hist') {
+    const vs = rows.map((r) => numberOf(r[measure.i])).filter(Number.isFinite)
+    if (vs.length >= 4) {
+      const lo = vs.reduce((a, b) => Math.min(a, b)),
+        hi = vs.reduce((a, b) => Math.max(a, b)),
+        bins = Math.min(10, Math.ceil(Math.sqrt(vs.length))),
+        step = (hi - lo) / bins
+      if (step > 0) {
+        const counts = Array<number>(bins).fill(0)
+        vs.forEach((v) => counts[Math.min(bins - 1, Math.floor((v - lo) / step))]++)
+        const label = (v: number) => String(+v.toPrecision(5))
+        return {
+          ...base,
+          unit: '',
+          ratio: false,
+          field: measure.i,
+          kind: 'hist',
+          title: spec.title || measure.name + '分布',
+          why: vs.length + ' 个有效值 · 等宽分组，末组包含右端点',
+          labels: counts.map((_, i) => label(lo + i * step) + ' – ' + label(lo + (i + 1) * step)),
+          values: counts,
+        }
+      }
+    }
+    return empty('当前有效值太少或数值相同，无法分箱')
+  }
+
+  if (dimension.role === 'date') {
+    const date = dimension
+    const days = [...new Set(rows.map((r) => dateOf(r[date.i])).filter(Boolean))].sort()
+    const months = new Set(days.map((d) => d.slice(0, 7))).size
+    const size =
+      q.period === 'year' || (q.period === 'auto' && months > 36)
+        ? 4
+        : q.period === 'month' || (q.period === 'auto' && (months >= 3 || days.length > 45))
+          ? 7
+          : 10
+    const points = grouped(date, (s) => dateOf(s).slice(0, size) || null).sort((a, b) =>
+      a.k.localeCompare(b.k),
+    )
+    if (points.length >= 1 && points.length <= 2000) {
+      const byKey = new Map(points.map((p) => [p.k, p.v]))
+      const labels: string[] = [],
+        time = new Date(points[0].k)
+      while (labels.length <= 2000 && time.toISOString().slice(0, size) <= points.at(-1)!.k) {
+        labels.push(time.toISOString().slice(0, size))
+        if (size === 4) time.setUTCFullYear(time.getUTCFullYear() + 1)
+        else if (size === 7) time.setUTCMonth(time.getUTCMonth() + 1)
+        else time.setUTCDate(time.getUTCDate() + 1)
+      }
+      if (labels.length <= 2000)
+        return {
+          ...base,
+          kind: spec.kind,
+          field: date.i,
+          title: spec.title || label + '趋势',
+          why: label + ' · ' + date.name + '有 ' + points.length + ' 个有效时段，缺期留空',
+          labels,
+          values: labels.map((k) => byKey.get(k) ?? null),
+        }
+    }
+    return empty('时段过多或没有有效日期，请调整时间粒度或筛选范围')
+  }
+
+  const list = grouped(dimension, (s) => s).sort((a, b) => b.v! - a.v!)
+  if (!list.length) return empty('当前没有有效汇总值')
+  const requested = spec.kind === 'ring'
+  // A partial ranking must never be turned into a composition.
+  const ring =
+    requested &&
+    canRing(measure) &&
+    list.length <= 5 &&
+    list.length >= 2 &&
+    list.some((p) => p.v! > 0) &&
+    (agg !== 'sum' || rows.every((r) => !r[spec.measure].trim() || numberOf(r[spec.measure]) >= 0))
+  const part = ring ? list : list.slice(0, spec.top)
+  const kind = ring ? 'ring' : requested ? 'bar' : spec.kind
+  const why =
+    label +
+    ' · ' +
+    list.length +
+    ' 个类别' +
+    (requested && !ring
+      ? '，当前不适合构成图，已切换为排名'
+      : part.length < list.length
+        ? '，仅显示前 ' + part.length + ' 项'
+        : '')
+  return {
+    ...base,
+    kind,
+    title: spec.title || dimension.name + (ring ? '构成' : '排名'),
+    why,
+    keys: part.map((p) => p.k),
+    colors: part.map((p) => (p.k ? dimension.values.indexOf(p.k) : dimension.values.length)),
+    labels: part.map((p) => p.k || '（空白）'),
+    values: part.map((p) => p.v),
+  }
+}
+export function analyze(data: Data, q: Filters, views?: View[]) {
   const { fields } = data,
     dates = fields.filter((f) => f.role === 'date' && f.unique > f.bad)
   const date = dates.find((f) => f.i === q.date) ?? dates[0]
@@ -269,7 +433,7 @@ export function analyze(data: Data, q: Filters) {
       const d = dateOf(r[date.i])
       if (!d || (q.start && d < q.start) || (q.end && d > q.end)) return false
     }
-    return cats.every((f) => !q.groups[f.i] || r[f.i].trim() === q.groups[f.i])
+    return cats.every((f) => !q.groups[f.i]?.length || q.groups[f.i].includes(r[f.i].trim()))
   })
   const order = fields.find((f) => f.role === 'id' && orderId(f.name) && f.agg === 'distinct')
   const client = fields.find((f) => f.role === 'id' && customer(f.name) && f.agg === 'distinct')
@@ -279,15 +443,7 @@ export function analyze(data: Data, q: Filters) {
     if (f && cards.some((c) => c.field === f.i)) return
     const agg = f?.agg ?? 'rows',
       count = agg === 'count' || agg === 'distinct'
-    const label = f?.name.replace(/（元）$/, '') ?? ''
-    const name = !f
-      ? '记录数'
-      : f === order
-        ? '订单数'
-        : f === client
-          ? '客户数'
-          : label +
-            (agg === 'sum' && f.role === 'amount' ? '' : agg === 'sum' ? '合计' : ' · ' + aggs[agg])
+    const name = metricName(f)
     const reason =
       f === order
         ? '一笔订单可能包含多条明细，同一订单号只计一次。'
@@ -330,104 +486,31 @@ export function analyze(data: Data, q: Filters) {
   }
   for (const f of fields) if (f.agg !== 'none' && cards.length < 4) add(f)
   if (!cards.length || (cards.length === 1 && cards[0].agg !== 'count')) add()
-  const main = cards[0],
-    charts: Chart[] = []
-  const grouped = (f: Field, key: (s: string) => string) => {
-    const map = new Map<string, string[][]>()
-    for (const row of rows) {
-      const k = key(row[f.i].trim())
-      if (!k) continue
-      if (!map.has(k)) map.set(k, [])
-      map.get(k)!.push(row)
+  const main = cards[0]
+  const specs: View[] = views ?? []
+  if (!views) {
+    if (date && date.unique >= 2) specs.push(view('time', 'line', date.i, main.field))
+    for (const [idx, f] of cats.slice(0, 2).entries()) {
+      const ring =
+        idx === 1 &&
+        f.unique + Number(f.missing > 0) <= 5 &&
+        canRing(fields[main.field]) &&
+        main.value! > 0 &&
+        (main.agg !== 'sum' || rows.every((r) => numberOf(r[main.field]) >= 0))
+      specs.push(view('cat' + idx, ring ? 'ring' : 'bar', f.i, main.field))
     }
-    return [...map]
-      .map(([k, list]) => ({ k, v: aggregate(list, fields[main.field], main.agg) }))
-      .filter((p) => p.v !== null)
+    const measure = fields.find((f) => numeric(f.role) && f.unique >= 4 && !f.warning)
+    if (measure && specs.length < 3) specs.push(view('hist', 'hist', measure.i, measure.i))
   }
-  const base = { unit: main.unit, ratio: main.ratio }
-  if (date && rows.length) {
-    const days = [...new Set(rows.map((r) => dateOf(r[date.i])).filter(Boolean))].sort()
-    const size =
-      q.period === 'auto'
-        ? new Set(days.map((d) => d.slice(0, 7))).size > 36
-          ? 4
-          : days.length > 45
-            ? 7
-            : 10
-        : q.period === 'day'
-          ? 10
-          : q.period === 'month'
-            ? 7
-            : 4
-    const points = grouped(date, (s) => dateOf(s).slice(0, size)).sort((a, b) => a.k.localeCompare(b.k))
-    if (points.length >= 2 && points.length <= 2000) {
-      const byKey = new Map(points.map((p) => [p.k, p.v]))
-      const labels: string[] = [],
-        time = new Date(points[0].k)
-      while (labels.length <= 2000 && time.toISOString().slice(0, size) <= points.at(-1)!.k) {
-        labels.push(time.toISOString().slice(0, size))
-        if (size === 4) time.setUTCFullYear(time.getUTCFullYear() + 1)
-        else if (size === 7) time.setUTCMonth(time.getUTCMonth() + 1)
-        else time.setUTCDate(time.getUTCDate() + 1)
-      }
-      if (labels.length <= 2000)
-        charts.push({
-          ...base,
-          kind: 'line',
-          field: date.i,
-          title: main.name + '趋势',
-          why: date.name + '有 ' + points.length + ' 个有效时段，缺期留空',
-          labels,
-          values: labels.map((k) => byKey.get(k) ?? null),
-        })
-    }
-  }
-  for (const f of cats) {
-    if (charts.filter((c) => c.kind !== 'line').length >= 2) break
-    const list = grouped(f, (s) => s || '（空白）').sort((a, b) => b.v! - a.v!)
-    if (list.length < 2) continue
-    const ring =
-      charts.some((c) => c.kind === 'bar') &&
-      list.length <= 5 &&
-      main.value! > 0 &&
-      ['sum', 'rows', 'count'].includes(main.agg) &&
-      list.every((p) => p.v! >= 0) &&
-      (main.agg !== 'sum' || rows.every((r) => numberOf(r[main.field]) >= 0))
-    const part = list.slice(0, 8)
-    charts.push({
-      ...base,
-      kind: ring ? 'ring' : 'bar',
-      field: f.i,
-      title: f.name + (ring ? '构成' : '排名') + (list.length > 8 ? ' · 前 8' : ''),
-      why: main.name + ' · ' + list.length + ' 个类别' + (ring ? '，按非负总量计算占比' : ''),
-      labels: part.map((p) => p.k),
-      values: part.map((p) => p.v),
-    })
-  }
-  const measure = fields.find((f) => numeric(f.role) && f.unique >= 4 && !f.warning)
-  if (measure && charts.length < 3) {
-    const vs = rows.map((r) => numberOf(r[measure.i])).filter(Number.isFinite)
-    if (vs.length >= 4) {
-      const lo = vs.reduce((a, b) => Math.min(a, b)),
-        hi = vs.reduce((a, b) => Math.max(a, b)),
-        bins = Math.min(10, Math.ceil(Math.sqrt(vs.length))),
-        step = (hi - lo) / bins
-      if (step > 0) {
-        const counts = Array<number>(bins).fill(0)
-        vs.forEach((v) => counts[Math.min(bins - 1, Math.floor((v - lo) / step))]++)
-        const label = (v: number) => String(+v.toPrecision(5))
-        charts.push({
-          unit: '',
-          ratio: false,
-          field: measure.i,
-          kind: 'hist',
-          title: measure.name + '分布',
-          why: vs.length + ' 个有效值 · 等宽分组，末组包含右端点',
-          labels: counts.map((_, i) => label(lo + i * step) + ' – ' + label(lo + (i + 1) * step)),
-          values: counts,
-        })
+  const charts = specs.map((spec) => drawChart(spec, rows, fields, q))
+  if (!views) {
+    for (let i = charts.length - 1; i >= 0; i--) {
+      if (charts[i].labels.length < 2) {
+        charts.splice(i, 1)
+        specs.splice(i, 1)
       }
     }
+    if (specs.length % 2 === 1) specs[0].wide = true
   }
   const examples: Record<number, string[]> = {}
   for (const card of cards) {
@@ -443,6 +526,7 @@ export function analyze(data: Data, q: Filters) {
   return {
     cards,
     charts,
+    specs,
     examples,
     total: rows.length,
     date: date?.i ?? -1,

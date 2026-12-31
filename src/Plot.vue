@@ -7,11 +7,13 @@ import { CanvasRenderer } from 'echarts/renderers'
 import type { Chart } from './engine'
 use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
 const p = defineProps<{ chart: Chart }>()
+const emit = defineEmits<{ pick: [key: string] }>()
 const el = ref<HTMLElement>()
 let instance: ECharts, observer: ResizeObserver
 const colors = ['#068778', '#5b87df', '#f6b449', '#906cd3', '#63bace']
 function draw() {
   const { kind, labels, values, unit, ratio } = p.chart
+  const horizontalLabels = kind === 'column'
   const bar = kind === 'bar',
     line = kind === 'line',
     ring = kind === 'ring'
@@ -47,7 +49,7 @@ function draw() {
   }
   instance.setOption(
     {
-      animationDuration: 350,
+      animation: false,
       color: colors,
       textStyle: { fontFamily: '"Segoe UI","Microsoft YaHei",sans-serif' },
       tooltip: {
@@ -89,11 +91,16 @@ function draw() {
               radius: ['51%', '82%'],
               label: { show: false },
               itemStyle: { borderColor: '#fff', borderWidth: 2 },
-              data: labels.map((name, i) => ({ name, value: values[i] })),
+              data: labels.map((name, i) => ({
+                name,
+                value: values[i],
+                itemStyle: { color: colors[(p.chart.colors?.[i] ?? i) % colors.length] },
+              })),
             }
           : {
               type: line ? 'line' : 'bar',
               data: values,
+              cursor: p.chart.keys ? 'pointer' : 'default',
               barMaxWidth: 20,
               barCategoryGap: kind === 'hist' ? '4%' : '40%',
               symbolSize: 7,
@@ -101,7 +108,7 @@ function draw() {
               lineStyle: { width: 2.7 },
               itemStyle: { color: colors[0], borderRadius: bar ? [0, 3, 3, 0] : [3, 3, 0, 0] },
               label: {
-                show: bar || (line && labels.length <= 10),
+                show: bar || ((line || horizontalLabels) && labels.length <= 8),
                 position: bar ? 'right' : 'top',
                 formatter: (v: { value: number }) => fmt(v.value),
                 color: '#22334a',
@@ -113,7 +120,13 @@ function draw() {
   )
 }
 onMounted(() => {
-  instance = init(el.value!)
+  instance = init(el.value!, undefined, {
+    devicePixelRatio: Math.min(2, Math.max(window.devicePixelRatio, 1.5)),
+  })
+  instance.on('click', ({ dataIndex }) => {
+    const key = p.chart.keys?.[dataIndex]
+    if (key !== undefined) emit('pick', key)
+  })
   observer = new ResizeObserver(() => instance.resize())
   observer.observe(el.value!)
   draw()
@@ -125,5 +138,11 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <div ref="el" class="plot" role="img" :aria-label="chart.title + '，' + chart.why"></div>
+  <div
+    ref="el"
+    class="plot"
+    :class="{ interactive: chart.keys }"
+    role="img"
+    :aria-label="chart.title + '，' + chart.why"
+  ></div>
 </template>

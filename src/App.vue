@@ -9,6 +9,15 @@ import {
   ChevronRight,
   X,
   SlidersHorizontal,
+  Pencil,
+  Plus,
+  GripVertical,
+  ArrowLeft,
+  Trash2,
+  Maximize2,
+  Download,
+  Columns2,
+  MoveVertical,
   ChevronLeft,
   TriangleAlert,
   BarChart3,
@@ -19,7 +28,22 @@ import {
   Users,
   Info,
 } from '@lucide/vue'
-import { aggs, roles, blank, choices, type Agg, type Role, type Board, type Field } from './engine'
+import CategoryPicker from './CategoryPicker.vue'
+import Editor from './Editor.vue'
+import { saveChart, saveReport } from './export'
+import {
+  view,
+  numeric,
+  type View,
+  aggs,
+  roles,
+  blank,
+  choices,
+  type Agg,
+  type Role,
+  type Board,
+  type Field,
+} from './engine'
 const Plot = defineAsyncComponent(() => import('./Plot.vue'))
 const examples = [
   {
@@ -72,12 +96,116 @@ const value = (m: Board['cards'][0]) =>
         maximumFractionDigits: 2,
         style: m.ratio ? 'percent' : 'decimal',
       })
+
+const editing = ref(false),
+  editor = ref<View>(),
+  enlarged = ref(-1),
+  zoom = ref<HTMLDialogElement>(),
+  report = ref<HTMLDialogElement>()
+const defaults = ref<View[]>([]),
+  undo = ref<View[][]>([])
+const specs = computed(() => board.value?.specs ?? [])
+const adding = computed(() => !specs.value.some((s) => s.id === editor.value?.id))
+const canAdd = computed(() =>
+  fields.value.find(
+    (f) => f.role === 'date' || f.values.length >= 2 || (numeric(f.role) && !f.warning && f.unique >= 2),
+  ),
+)
+const selectedGroups = computed(() =>
+  Object.entries(q.value.groups).flatMap(([i, keys]) =>
+    keys.map((key) => ({
+      field: Number(i),
+      key,
+      text: fields.value[+i].name + ' · ' + (key || '（空白）'),
+    })),
+  ),
+)
+const scope = computed(() => {
+  const date = board.value?.date ?? -1
+  const time =
+    date >= 0 && (q.value.start || q.value.end)
+      ? [fields.value[date].name + ' ' + (q.value.start || '最早') + ' 至 ' + (q.value.end || '最晚')]
+      : []
+  return [...time, ...selectedGroups.value.map((s) => s.text)].join('，') || '全部数据'
+})
+function applyGroup(i: number, values: string[]) {
+  q.value.groups[i] = values
+  filter()
+}
+function toggle(i: number, key: string) {
+  const prev = q.value.groups[i] || []
+  applyGroup(i, prev.includes(key) ? prev.filter((x) => x !== key) : [...prev, key])
+}
+function update(next: View[], remember = true) {
+  if (remember) undo.value = [...undo.value.slice(-19), specs.value]
+  editor.value = undefined
+  selected.value = -1
+  send({ action: 'filter', q: copy(q.value), views: copy(next) })
+}
+function copy<T>(x: T): T {
+  return JSON.parse(JSON.stringify(x))
+}
+function saveItem(item: View) {
+  update(
+    !specs.value.some((s) => s.id === item.id)
+      ? [...specs.value, item]
+      : specs.value.map((s) => (s.id === item.id ? item : s)),
+  )
+}
+function addItem() {
+  const f = canAdd.value
+  if (f)
+    editor.value = view(
+      crypto.randomUUID(),
+      f.role === 'date' ? 'line' : 'bar',
+      f.i,
+      fields.value.find((f) => f.agg !== 'none')?.i ?? -1,
+    )
+}
+function move(i: number, to: number) {
+  if (i < 0 || to < 0 || to >= specs.value.length || i === to) return
+  const next = [...specs.value]
+  next.splice(to, 0, next.splice(i, 1)[0])
+  update(next)
+}
+let moving = -1
+function dropChart(i: number) {
+  if (editing.value) move(moving, i)
+  moving = -1
+}
+function pickZoom(key: string) {
+  const field = board.value?.charts[enlarged.value].field
+  zoom.value?.close()
+  if (field !== undefined) toggle(field, key)
+}
+function enlarge(i: number) {
+  enlarged.value = i
+  zoom.value?.showModal()
+}
+function exportReport() {
+  if (!board.value) return
+  try {
+    saveReport(board.value, scope.value, demo.value ? name.value : '')
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '报告导出失败，请稍后再试。'
+  }
+  report.value?.close()
+}
+function startEditing() {
+  editing.value = !editing.value
+  selected.value = -1
+}
 let worker: Worker, timer: number
 function clear() {
   clearTimeout(timer)
   busy.value = false
 }
 function home() {
+  editing.value = false
+  editor.value = undefined
+  enlarged.value = -1
+  defaults.value = []
+  undo.value = []
   worker?.terminate()
   clear()
   screen.value = 'home'
@@ -124,6 +252,8 @@ function open(file?: File, sample?: number) {
       return
     }
     if (m.fields) {
+      defaults.value = copy(m.board.specs)
+      undo.value = []
       fields.value = m.fields
       count.value = m.count
       dups.value = m.duplicates
@@ -139,10 +269,11 @@ function filter() {
   if (q.value.start && q.value.end && q.value.start > q.value.end) {
     ;[q.value.start, q.value.end] = [q.value.end, q.value.start]
   }
-  send({ action: 'filter', q: JSON.parse(JSON.stringify(q.value)) })
+  send({ action: 'filter', q: copy(q.value), views: copy(specs.value) })
 }
 function reset() {
-  q.value = blank()
+  const date = q.value.date
+  q.value = { ...blank(), date }
   filter()
 }
 function paginate(i: number) {
@@ -150,6 +281,7 @@ function paginate(i: number) {
   send({ action: 'page', page: i })
 }
 function showData(t = '数据预览') {
+  editing.value = false
   selected.value = -1
   tab.value = t
   screen.value = 'data'
@@ -167,6 +299,13 @@ function change(f: Field, kind: string, e: Event) {
     ;(e.target as HTMLSelectElement).value = f.agg
     return
   }
+  if (
+    JSON.stringify(specs.value) !== JSON.stringify(defaults.value) &&
+    !window.confirm('字段口径变更后将重新推荐图表并清空当前布局，确定继续？')
+  ) {
+    ;(e.target as HTMLSelectElement).value = kind === 'role' ? f.role : f.agg
+    return
+  }
   page.value = 0
   q.value = blank()
   send({ action: 'change', i: f.i, role, agg })
@@ -176,11 +315,13 @@ function pickSheet(s: string) {
   sheets.value = []
   send({ action: 'load', sheet: s })
 }
-function pickFilter(e: Event, index?: number) {
-  const val = (e.target as HTMLSelectElement).value
-  if (index === undefined) q.value.date = Number(val)
-  else q.value.groups[index] = val
-  filter()
+function pickFilter(e: Event) {
+  const prev = board.value?.date
+  q.value.date = Number((e.target as HTMLSelectElement).value)
+  update(
+    specs.value.map((s) => (s.field === prev ? { ...s, field: q.value.date } : s)),
+    false,
+  )
 }
 function drop(e: DragEvent) {
   drag.value = false
@@ -216,9 +357,14 @@ function drop(e: DragEvent) {
     <button v-if="screen === 'data'" class="primary" @click="screen = 'board'">
       生成看板 <ArrowRight />
     </button>
-    <button v-if="screen === 'board'" @click="showData('字段与口径')">
-      <SlidersHorizontal />调整口径
-    </button>
+    <template v-if="screen === 'board'">
+      <button @click="startEditing" :class="{ primary: editing }">
+        <Pencil />{{ editing ? '完成编辑' : '编辑看板' }}
+      </button>
+      <button class="primary report-btn" :disabled="!board?.total" @click="report?.showModal()">
+        <Download />导出
+      </button></template
+    >
   </header>
   <div v-if="error" role="alert" class="alert">
     <TriangleAlert />{{ error
@@ -279,11 +425,7 @@ function drop(e: DragEvent) {
     <section class="sheet panel" v-else>
       <h2>选择工作表</h2>
       <p>{{ name }}</p>
-      <button
-        v-for="s in sheets"
-        :key="s"
-        @click="pickSheet(s)"
-      >
+      <button v-for="s in sheets" :key="s" @click="pickSheet(s)">
         <Table2 />{{ s }}<ChevronRight />
       </button>
       <button @click="home">取消</button>
@@ -304,8 +446,7 @@ function drop(e: DragEvent) {
         ]"
         :key="s[0]"
       >
-        <small>{{ s[0] }}</small
-        ><strong>{{ fmt(Number(s[1])) }}</strong>
+        <small>{{ s[0] }}</small><strong>{{ fmt(Number(s[1])) }}</strong>
       </div>
     </div>
     <div class="notice" v-if="warnings.length || dups">
@@ -402,6 +543,9 @@ function drop(e: DragEvent) {
         <h1>{{ name.replace(/\.(xlsx|csv)$/i, '') }}</h1>
         <span class="badge" v-if="demo">示例数据</span>
         <span class="muted">{{ fmt(board.total) }} / {{ fmt(count) }} 行</span>
+        <button class="plain field-btn" @click="showData('字段与口径')">
+          <SlidersHorizontal />调整口径
+        </button>
         <button class="warnlink" v-if="warnings.length" @click="showData('字段与口径')">
           <TriangleAlert />{{ warnings.length }} 项提示
         </button>
@@ -430,20 +574,29 @@ function drop(e: DragEvent) {
             <option value="year">按年</option>
           </select>
         </template>
-        <select
+        <CategoryPicker
           v-for="i in board.cats"
           :key="i"
-          :aria-label="fields[i].name"
-          :value="q.groups[i] || ''"
-          @change="pickFilter($event, i)"
-        >
-          <option value="">全部{{ fields[i].name }}</option>
-          <option v-for="s in fields[i].values" :value="s" :key="s">{{ s }}</option>
-        </select>
+          :field="fields[i]"
+          :selected="q.groups[i] || []"
+          @apply="applyGroup(i, $event)"
+        />
         <button v-if="board.date >= 0 || board.cats.length" class="plain" @click="reset">
           <RotateCcw />重置
         </button>
       </section>
+
+      <div class="pills" v-if="selectedGroups.length">
+        <button v-for="(s, index) in selectedGroups" :key="index" @click="toggle(s.field, s.key)">
+          {{ s.text }} <X />
+        </button>
+      </div>
+      <div class="editbar panel" v-if="editing">
+        <b>看板布局</b><small>拖动手柄排序，或用箭头移动</small>
+        <button @click="addItem" :disabled="!canAdd || specs.length >= 12"><Plus />添加图表</button>
+        <button @click="update(undo.pop()!, false)" :disabled="!undo.length">撤销</button>
+        <button @click="update(defaults)">恢复默认</button>
+      </div>
       <template v-if="board.total">
         <section class="metrics panel">
           <button
@@ -459,18 +612,59 @@ function drop(e: DragEvent) {
         <section class="charts">
           <article
             v-for="(c, i) in board.charts"
-            :key="i"
+            :key="specs[i].id"
             class="panel graph"
-            :class="{ full: i === 0 && board.charts.length !== 2 }"
+            :class="{ full: specs[i].wide, tall: specs[i].tall }"
+            :style="
+              c.kind === 'bar' && c.labels.length > 6
+                ? { '--min-height': c.labels.length * 28 + 30 + 'px' }
+                : {}
+            "
+            @dragover.prevent
+            @drop.prevent="dropChart(i)"
           >
-            <h2>{{ c.title }}</h2>
-            <small>{{ c.why }}</small
-            ><Plot :chart="c" />
+            <div class="tools" v-if="editing">
+              <span class="grip" draggable="true" @dragstart="moving = i" @dragend="moving = -1"
+                ><GripVertical
+              /></span>
+              <button title="前移" :disabled="i === 0" @click="move(i, i - 1)"><ArrowLeft /></button>
+              <button title="后移" :disabled="i === specs.length - 1" @click="move(i, i + 1)">
+                <ArrowRight />
+              </button>
+              <button
+                title="切换全宽或半宽"
+                :aria-pressed="specs[i].wide"
+                @click="saveItem({ ...specs[i], wide: !specs[i].wide })"
+              >
+                <Columns2 />
+              </button>
+              <button
+                title="切换高度"
+                :aria-pressed="specs[i].tall"
+                @click="saveItem({ ...specs[i], tall: !specs[i].tall })"
+              >
+                <MoveVertical />
+              </button>
+              <button title="编辑图表" @click="editor = specs[i]"><Pencil />编辑</button>
+              <button title="移除图表" @click="update(specs.filter((_, j) => j !== i))">
+                <Trash2 />
+              </button>
+            </div>
+            <div class="graphhead">
+              <h2>{{ c.title }}</h2>
+              <div v-if="c.labels.length" class="tools">
+                <button title="下载 PNG" @click="saveChart(i, c)"><Download /></button>
+                <button title="放大图表" @click="enlarge(i)"><Maximize2 /></button>
+              </div>
+            </div>
+            <small>{{ c.why }}<span v-if="c.keys" class="hint"> · 点击筛选</span></small>
+            <Plot v-if="c.labels.length" :chart="c" @pick="toggle(c.field, $event)" />
+            <div v-else class="plot empty">暂无可绘制的数据</div>
           </article>
         </section>
         <section class="panel empty" v-if="!board.charts.length">
           <Database />
-          <h2>当前字段适合查看统计摘要</h2>
+          <h2>{{ editing ? '暂无图表，可添加或恢复默认' : '当前看板仅显示统计摘要' }}</h2>
           <p>可检查日期、分类与数值字段，或调整筛选范围。</p>
           <button @click="showData('字段与口径')">查看字段</button>
         </section>
@@ -480,6 +674,34 @@ function drop(e: DragEvent) {
         <button @click="reset">清除筛选</button>
       </section>
     </main>
+    <Editor
+      v-if="editor"
+      :item="editor"
+      :fields="fields"
+      :adding="adding"
+      @save="saveItem"
+      @close="editor = undefined"
+    />
+    <dialog ref="zoom" class="zoom" @close="enlarged = -1">
+      <template v-if="enlarged >= 0 && board.charts[enlarged]">
+        <div class="sidehead">
+          <h2>{{ board.charts[enlarged].title }}</h2>
+          <button class="plain" aria-label="退出放大" @click="zoom?.close()"><X /></button>
+        </div>
+        <small>{{ board.charts[enlarged].why }} · {{ scope }}</small>
+        <Plot :chart="board.charts[enlarged]" @pick="pickZoom($event)" />
+      </template>
+    </dialog>
+    <dialog ref="report">
+      <h2>导出离线 HTML 报告</h2>
+      <p>包含当前指标、图表、汇总表和筛选范围。接收者可以离线查看，无需安装应用。</p>
+      <div class="explain">{{ scope }} · {{ fmt(board.total) }} 行</div>
+      <p>不附原表和明细示例。字段名、图表标题、分类和筛选值可能含敏感信息，请确认后分享。</p>
+      <div class="actions">
+        <button @click="report?.close()">取消</button
+        ><button class="primary" @click="exportReport">下载 HTML</button>
+      </div>
+    </dialog>
     <aside v-if="metric" @keydown.esc="selected = -1">
       <div class="sidehead">
         <h2>计算依据</h2>

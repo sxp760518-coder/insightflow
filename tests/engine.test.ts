@@ -11,7 +11,7 @@ const demo = profile(
 it('区分整单金额与明细金额，按订单号去重', () => {
   expect(demo.fields[3].agg).toBe('none')
   expect(analyze(demo, blank()).cards.map((c) => c.value)).toEqual([200, 2, 100])
-  expect(analyze(demo, { ...blank(), groups: { 1: '鞋' } }).cards.map((c) => c.value)).toEqual([
+  expect(analyze(demo, { ...blank(), groups: { 1: ['鞋'] } }).cards.map((c) => c.value)).toEqual([
     160, 2, 80,
   ])
 })
@@ -66,4 +66,53 @@ it('数值与空白的聚合语义', () => {
       aggregate(d.rows, d.fields[0], a),
     ),
   ).toEqual([4, 3, 3.25, 3, 1, 6])
+})
+it('同字段并集，跨字段交集，重算去重与均价', () => {
+  const d = profile(
+    ['订单号', '地区', '品类', '销售额'],
+    [
+      ['A', '华东', '鞋', '60'],
+      ['A', '华东', '包', '40'],
+      ['B', '华南', '鞋', '100'],
+      ['C', '华北', '鞋', '200'],
+    ],
+  )
+  const all = analyze(d, blank())
+  const selected = analyze(d, { ...blank(), groups: { 1: ['华东', '华南'], 2: ['鞋'] } }, all.specs)
+  expect(selected.cards.map((m) => m.value)).toEqual([160, 2, 80])
+  expect(selected.charts[1].kind).toBe('bar')
+  expect(selected.charts[1].values).toEqual([160])
+  expect(selected.specs).toEqual(all.specs)
+  const both = analyze(d, { ...blank(), groups: { 1: ['华东', '华南'] } }, all.specs)
+  expect(both.cards.map((m) => m.value)).toEqual([200, 2, 100])
+})
+it('排名截断仅影响图表，去重统计无法强制切换成占比', () => {
+  const d = profile(
+    ['订单号', '品类', '销售额'],
+    [
+      ['A', '鞋', '20'],
+      ['A', '包', '40'],
+      ['B', '鞋', '100'],
+    ],
+  )
+  const spec = analyze(d, blank()).specs[0]
+  const b = analyze(d, blank(), [{ ...spec, top: 1, title: '第一名' }])
+  expect(b.cards[0].value).toBe(160)
+  expect(b.charts[0].values).toEqual([120])
+  expect(b.charts[0].title).toBe('第一名')
+  expect(analyze(d, blank(), [{ ...spec, measure: 0, kind: 'ring' }]).charts[0].kind).toBe('bar')
+})
+it('选空白类不等于清除筛选，修改布局不因空结果消失', () => {
+  const d = profile(
+    ['地区', '销售额'],
+    [
+      ['A', '1'],
+      ['', '2'],
+      ['B', '3'],
+    ],
+  )
+  const specs = analyze(d, blank()).specs
+  expect(analyze(d, { ...blank(), groups: { 0: [''] } }, specs).cards[0].value).toBe(2)
+  expect(analyze(d, { ...blank(), groups: { 0: ['C'] } }, specs).specs).toEqual(specs)
+  expect(analyze(d, blank(), []).charts).toEqual([])
 })

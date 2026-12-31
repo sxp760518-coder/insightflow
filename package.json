@@ -1,6 +1,6 @@
 {
   "name": "insightflow",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.25.0",
@@ -9,6 +9,7 @@
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "portable": "node portable.mjs",
     "smoke": "node tests/browser.mjs"
   },
   "dependencies": {
